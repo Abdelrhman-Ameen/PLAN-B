@@ -35,7 +35,7 @@ flowchart TD
         probe -->|3 misses| incident["One incident<br/>per service"]
         probe -.->|Slow response| warn["Alert only"]
         incident --> queue["Abdelrahman<br/>Controller<br/>Port 8000<br/>5 s batch<br/>Voice first"]
-        queue -.->|Status| dashboard["Abdelrahman<br/>Dashboard<br/>Streamlit<br/>Port 8501"]
+        queue -.->|Status| dashboard["Mariam<br/>Dashboard<br/>Streamlit<br/>Port 8501"]
         queue --> budget["Reserve CPU<br/>and RAM<br/>Wait if full"]
     end
     subgraph rec["Recovery site"]
@@ -87,7 +87,7 @@ sequenceDiagram
     B-->>D: JSON status updates
 ```
 
-**Dashboard owner** · Abdelrahman
+**Dashboard owner** · Mariam
 
 Select **Voice** or **Internet** to request a stop at Ramses. The dashboard displays the JSON updates as the backend detects the outage and recovers the service.
 

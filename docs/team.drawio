@@ -52,7 +52,7 @@
         <mxCell id="controller" value="&lt;b&gt;Abdelrahman · Controller · 8000&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px&quot;&gt;5 s batch · Voice takes priority&lt;/span&gt;" style="rounded=1;arcSize=12;fillColor=#FFF3D9;strokeColor=#B77B23;strokeWidth=1.5;fontSize=18;fontColor=#653D04;align=center;verticalAlign=middle;html=1;whiteSpace=wrap;fontFamily=Helvetica;" vertex="1" parent="1">
           <mxGeometry x="410" y="530" width="360" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="dashboard" value="&lt;b&gt;Abdelrahman · Dashboard&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px&quot;&gt;Streamlit · 8501&lt;/span&gt;" style="rounded=1;arcSize=12;fillColor=#EAF2FF;strokeColor=#5784BF;strokeWidth=1.5;fontSize=18;fontColor=#123B6D;align=center;verticalAlign=middle;html=1;whiteSpace=wrap;fontFamily=Helvetica;" vertex="1" parent="1">
+        <mxCell id="dashboard" value="&lt;b&gt;Mariam · Dashboard&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px&quot;&gt;Streamlit · 8501&lt;/span&gt;" style="rounded=1;arcSize=12;fillColor=#EAF2FF;strokeColor=#5784BF;strokeWidth=1.5;fontSize=18;fontColor=#123B6D;align=center;verticalAlign=middle;html=1;whiteSpace=wrap;fontFamily=Helvetica;" vertex="1" parent="1">
           <mxGeometry x="825" y="530" width="290" height="80" as="geometry" />
         </mxCell>
         <mxCell id="capacity" value="&lt;b&gt;CPU + RAM&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px&quot;&gt;available?&lt;/span&gt;" style="shape=rhombus;perimeter=rhombusPerimeter;fillColor=#FFF3D9;strokeColor=#B77B23;strokeWidth=1.5;fontSize=18;fontColor=#653D04;align=center;verticalAlign=middle;html=1;whiteSpace=wrap;fontFamily=Helvetica;" vertex="1" parent="1">

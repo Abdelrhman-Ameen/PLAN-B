@@ -60,10 +60,6 @@ flowchart TD
 
 Dashed lines show health observations. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
 
-### Presentation slide
-
-![Ramses, Control and the recovery site](docs/architecture.svg)
-
 **Ramses** runs the primary services in Docker Compose. **Control** checks health, schedules recovery and directs traffic. **The recovery site** starts Voice in Docker and Internet in QEMU. The first drill uses three logical zones on one Linux host and simulates site loss by stopping only Ramses.
 
 [How we detect an outage](docs/operations.md#detect) · [Who recovers first](docs/operations.md#prioritize) · [How we return](docs/operations.md#recover-and-return) · [Shared API and ports](docs/operations.md#shared-contract)
@@ -167,30 +163,44 @@ If task 4 is waiting, start [Control 5/5 · #20](https://github.com/Abdelrhman-A
 
 ```mermaid
 flowchart TD
-    subgraph local["Start together with local fixtures"]
-        A["Monitor · probes #1 → incidents #5 → gateway #9"]
-        B["Docker · image #2 → worker #6 → Ramses #10"]
-        C["QEMU · guest #3 → worker #7 → controls #11"]
-        D["Control · queue #4 → dispatch #8 → reset #12"]
+    subgraph tracks["Start in parallel"]
+        D["Control<br/>Queue → dispatch → reset<br/>#4 → #8 → #12"]
+        A["Monitor<br/>Probes → alerts → gateway<br/>#1 → #5 → #9"]
+        B["Docker<br/>Image → worker → Ramses<br/>#2 → #6 → #10"]
+        C["QEMU<br/>Guest → worker → controls<br/>#3 → #7 → #11"]
     end
-    A --> V["Voice failover and return #13"]
-    A --> I["Internet failover and return #14"]
-    B --> V
-    B -->|Ramses primaries| I
+    D --> S["Shared lab ready<br/>Monitor + Control + Ramses"]
+    A --> S
+    B --> S
+    S --> V["#13 · Voice<br/>Docker failover and return"]
+    S --> I["#14 · Internet<br/>QEMU failover and return"]
     C --> I
-    D --> V
-    D --> I
-    V --> T["Timing comparison #15"]
-    I --> T
-    V --> R["Full Ramses outage #16"]
-    I --> R
-    B --> L["Image tools #18"]
-    D --> F["Fault tests #20"]
-    T --> P["Report #17"]
+    V --> J(["Both drills passed"])
+    I --> J
+    J --> T["#15 · Recovery timing"]
+    J --> R["#16 · Full Ramses outage"]
+    F["#20 · Fault tests<br/>After Control #12"]
+    L["#18 · Image tools<br/>After Docker #10"]
+    F --> P["#17 · Report"]
+    T --> P
     R --> P
-    F --> P
-    R --> U["Operator manual #19"]
+    R --> U["#19 · Operator manual"]
     L --> U
+    classDef shared fill:#fff3db,stroke:#bd7616,color:#693707
+    classDef drill fill:#dff6ee,stroke:#2c8874,color:#104d42
+    classDef submit fill:#eaf1ff,stroke:#4776bc,color:#142f56
+    classDef track fill:#f0f3f9,stroke:#75839c,color:#233d5e
+    style tracks fill:#f9fbff,stroke:#b8c6db,color:#233d5e
+    class D,A,B,C,F,T,R,L track
+    class S,J shared
+    class V,I drill
+    class P,U submit
 ```
 
-Run the Voice and Internet drills in parallel on separate lab machines or one at a time on a shared host. Once both work, compare recovery times and test the whole site with limited capacity. [Follow the rehearsal](docs/operations.md#rehearsal) · [All issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues)
+**#13 and #14 can run in parallel.** Voice can start before QEMU is ready. Internet needs the Ramses services from #10, independently of the Voice test result. Use separate lab machines or take turns on one host.
+
+Both drills must pass before #15 and #16. The arrows include the order of work within each track. [Task order](#task-order) lists the exact dependencies on teammates. [Follow the rehearsal](docs/operations.md#rehearsal) · [All issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues)
+
+## Presentation slide
+
+![Ramses, Control and the recovery site](docs/architecture.svg)

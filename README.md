@@ -13,54 +13,67 @@ This university lab models Voice and Internet with two HTTP services. Clients ke
 To move boxes and reconnect arrows, download the `architecture.drawio` file and open it in [diagrams.net](https://app.diagrams.net/) using **File → Open From → Device**. The GitHub preview below uses Mermaid.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    nodeSpacing: 36
+    rankSpacing: 40
+    subGraphTitleMargin:
+      bottom: 10
+---
 flowchart TD
-    user(["Stable client URL"]) --> gateway["Gateway · 8080"]
-    subgraph site["Ramses · Docker Compose"]
-        voice["Voice · 9001"]
-        internet["Internet · 9002"]
-        beat["Heartbeat · 9000"]
+    user(["Client URL"]) --> gateway["Gateway<br/>Port 8080"]
+    subgraph site["Ramses · Compose"]
+        voice["Voice<br/>Port 9001"]
+        beat["Heartbeat<br/>Port 9000"]
+        internet["Internet<br/>Port 9002"]
     end
-    gateway -->|Normal route| voice
-    gateway -->|Normal route| internet
+    gateway -->|Normal| voice
+    gateway ~~~ beat
+    gateway -->|Normal| internet
     voice -.-> probe
-    internet -.-> probe
     beat -.-> probe
-    subgraph ctrl["Control"]
-        probe["Health monitor<br/>Every 2 s · timeout 1 s"]
-        probe -->|Three misses per service| incident["One incident per outage<br/>for each failed service"]
-        probe -.->|Slow or heartbeat only| warn["Alert only"]
-        incident --> queue["Controller<br/>Port 8000 · 5 s batch<br/>Voice first"]
-        queue -.->|Status and budget| dashboard["Operations Dashboard<br/>Streamlit · 8501"]
-        queue --> budget["Reserve CPU and RAM<br/>Queue if unavailable"]
+    internet -.-> probe
+    subgraph ctrl[" "]
+        probe["Control<br/>Health checks<br/>Poll every 2 s<br/>Timeout 1 s"]
+        probe -->|3 misses| incident["One incident<br/>per service"]
+        probe -.->|Slow response| warn["Alert only"]
+        incident --> queue["Controller<br/>Port 8000<br/>5 s batch<br/>Voice first"]
+        queue -.->|Status| dashboard["Dashboard<br/>Streamlit<br/>Port 8501"]
+        queue --> budget["Reserve CPU<br/>and RAM<br/>Wait if full"]
     end
     subgraph rec["Recovery site"]
         docker["Docker worker<br/>Port 8101"]
         vm["QEMU worker<br/>Port 8102"]
-        docker --> container["Voice container · 9101"]
-        vm --> guest["Internet guest · 9102"]
-        container --> check{"Healthy and<br/>correct identity?"}
+        docker --> container["Voice<br/>Container<br/>Port 9101"]
+        vm --> guest["Internet<br/>Guest VM<br/>Port 9102"]
+        container --> check{"Healthy?<br/>Correct ID?"}
         guest --> check
     end
-    budget -->|Voice admitted| docker
-    budget -->|Internet admitted| vm
-    check -->|No| failed["Report failure<br/>Keep route unchanged"]
-    check -->|Yes| change["Gateway checks backup<br/>Switch traffic, keep URL"]
-    change -->|5 healthy checks + approval| back["Return to Ramses<br/>Verify traffic, then release"]
+    budget -->|Voice| docker
+    budget -->|Internet| vm
+    check -->|No| failed["Report error<br/>Keep route"]
+    check -->|Yes| change["Verify backup<br/>Switch traffic<br/>Keep URL"]
+    change -->|5 healthy checks| approve["Operator<br/>approval"]
+    approve -->|Approved| back["Route back<br/>to Ramses<br/>Verify traffic"]
+    back -->|Verified| release["Release<br/>backup"]
     classDef normal fill:#eaf1ff,stroke:#4776bc,color:#142f56
     classDef control fill:#fff3db,stroke:#bd7616,color:#693707
     classDef recovery fill:#dff6ee,stroke:#2c8874,color:#104d42
     classDef error fill:#ffeded,stroke:#ce7575,color:#74292b
-    class voice,internet,beat,back normal
-    class probe,incident,queue,budget,gateway control
+    class voice,internet,beat,back,release normal
+    class probe,incident,queue,budget,gateway,approve control
     class docker,vm,container,guest,check,change recovery
     class warn,failed error
     class dashboard normal
-    style site fill:#f5f8ff,stroke:#91aed7,color:#173f77
-    style ctrl fill:#fffbf4,stroke:#d8ae6e,color:#663d04
-    style rec fill:#f3fcf9,stroke:#77b7a7,color:#1c564c
+    style site fill:transparent,stroke:#91aed7
+    style ctrl fill:transparent,stroke:#d8ae6e
+    style rec fill:transparent,stroke:#77b7a7
 ```
 
-Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
+Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone raises an alert. Each failed service gets one incident per outage.
 
 **Ramses** runs the primary services in Docker Compose. **Control** checks health, schedules recovery and directs traffic. **The recovery site** starts Voice in Docker and Internet in QEMU. The first drill uses three logical zones on one Linux host and simulates site loss by stopping only Ramses.
 
@@ -187,35 +200,45 @@ If task 4 is waiting, start [Control 5/6 · #20](https://github.com/Abdelrhman-A
 [1 · Prove the components](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) → [2 · Automate](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) → [3 · Prepare the sites](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) → [4 · Test outages](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) → [5 · Verify and submit](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5)
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    nodeSpacing: 36
+    rankSpacing: 40
+    subGraphTitleMargin:
+      bottom: 10
+---
 flowchart TD
     subgraph tracks["Start in parallel"]
-        D["Control<br/>Queue → dispatch → reset<br/>#4 → #8 → #12"]
-        A["Monitor<br/>Probes → alerts → gateway<br/>#1 → #5 → #9"]
-        B["Docker<br/>Image → worker → Ramses<br/>#2 → #6 → #10"]
-        C["QEMU<br/>Guest → worker → controls<br/>#3 → #7 → #11"]
+        D["Control<br/>#4 Queue<br/>#8 Dispatch<br/>#12 Reset"]
+        A["Monitor<br/>#1 Probes<br/>#5 Alerts<br/>#9 Gateway"]
+        B["Docker<br/>#2 Image<br/>#6 Worker<br/>#10 Ramses"]
+        C["QEMU<br/>#3 Guest<br/>#7 Worker<br/>#11 Controls"]
     end
-    D --> S["Shared lab ready<br/>Monitor + Control + Ramses"]
+    D --> S["Shared lab<br/>Monitor<br/>Control<br/>Ramses"]
     A --> S
     B --> S
-    S --> V["#13 · Voice<br/>Docker failover and return"]
-    S --> I["#14 · Internet<br/>QEMU failover and return"]
+    S --> V["#13 · Voice<br/>Docker<br/>Failover<br/>and return"]
+    S --> I["#14 · Internet<br/>QEMU<br/>Failover<br/>and return"]
     C --> I
-    V --> J(["Both drills passed"])
+    V --> J(["Both drills<br/>passed"])
     I --> J
-    J --> T["#15 · Recovery timing"]
-    J --> R["#16 · Full Ramses outage"]
-    F["#20 · Fault tests<br/>After Control #12"]
-    L["#18 · Image tools<br/>After Docker #10"]
+    J --> T["#15 · Timing"]
+    J --> R["#16 Full site<br/>outage"]
+    F["#20 Fault tests<br/>After #12"]
+    L["#18 Images<br/>After #10"]
     F --> P["#17 · Report"]
     T --> P
     R --> P
-    R --> U["#19 · Operator manual"]
+    R --> U["#19 · Manual"]
     L --> U
     classDef shared fill:#fff3db,stroke:#bd7616,color:#693707
     classDef drill fill:#dff6ee,stroke:#2c8874,color:#104d42
     classDef submit fill:#eaf1ff,stroke:#4776bc,color:#142f56
     classDef track fill:#f0f3f9,stroke:#75839c,color:#233d5e
-    style tracks fill:#f9fbff,stroke:#b8c6db,color:#233d5e
+    style tracks fill:transparent,stroke:#b8c6db
     class D,A,B,C,F,T,R,L track
     class S,J shared
     class V,I drill

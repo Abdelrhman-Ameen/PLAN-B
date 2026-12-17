@@ -7,54 +7,67 @@
 To move boxes and reconnect arrows, download the `team.drawio` file and open it in [diagrams.net](https://app.diagrams.net/) using **File → Open From → Device**. The GitHub preview below uses Mermaid.
 
 ```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    nodeSpacing: 36
+    rankSpacing: 40
+    subGraphTitleMargin:
+      bottom: 10
+---
 flowchart TD
-    user(["Stable client URL"]) --> gateway["Mariam · Gateway · 8080"]
-    subgraph site["Ramses · Farah · Docker Compose"]
-        voice["Voice · 9001"]
-        internet["Internet · 9002"]
-        beat["Heartbeat · 9000"]
+    user(["Client URL"]) --> gateway["Mariam<br/>Gateway<br/>Port 8080"]
+    subgraph site["Ramses · Farah · Compose"]
+        voice["Voice<br/>Port 9001"]
+        beat["Heartbeat<br/>Port 9000"]
+        internet["Internet<br/>Port 9002"]
     end
-    gateway -->|Normal route| voice
-    gateway -->|Normal route| internet
+    gateway -->|Normal| voice
+    gateway ~~~ beat
+    gateway -->|Normal| internet
     voice -.-> probe
-    internet -.-> probe
     beat -.-> probe
-    subgraph ctrl["Control"]
-        probe["Mariam · Health monitor<br/>Every 2 s · timeout 1 s"]
-        probe -->|Three misses per service| incident["One incident per outage<br/>for each failed service"]
-        probe -.->|Slow or heartbeat only| warn["Alert only"]
-        incident --> queue["Abdelrahman · Controller<br/>Port 8000 · 5 s batch<br/>Voice first"]
-        queue -.->|Status and budget| dashboard["Abdelrahman · Dashboard<br/>Streamlit · 8501"]
-        queue --> budget["Reserve CPU and RAM<br/>Queue if unavailable"]
+    internet -.-> probe
+    subgraph ctrl[" "]
+        probe["Mariam<br/>Control<br/>Health checks<br/>Poll every 2 s<br/>Timeout 1 s"]
+        probe -->|3 misses| incident["One incident<br/>per service"]
+        probe -.->|Slow response| warn["Alert only"]
+        incident --> queue["Abdelrahman<br/>Controller<br/>Port 8000<br/>5 s batch<br/>Voice first"]
+        queue -.->|Status| dashboard["Abdelrahman<br/>Dashboard<br/>Streamlit<br/>Port 8501"]
+        queue --> budget["Reserve CPU<br/>and RAM<br/>Wait if full"]
     end
     subgraph rec["Recovery site"]
-        docker["Farah · Docker worker<br/>Port 8101"]
-        vm["Hassan · QEMU worker<br/>Port 8102"]
-        docker --> container["Voice container · 9101"]
-        vm --> guest["Internet guest · 9102"]
-        container --> check{"Healthy and<br/>correct identity?"}
+        docker["Farah<br/>Docker worker<br/>Port 8101"]
+        vm["Hassan<br/>QEMU worker<br/>Port 8102"]
+        docker --> container["Voice<br/>Container<br/>Port 9101"]
+        vm --> guest["Internet<br/>Guest VM<br/>Port 9102"]
+        container --> check{"Healthy?<br/>Correct ID?"}
         guest --> check
     end
-    budget -->|Voice admitted| docker
-    budget -->|Internet admitted| vm
-    check -->|No| failed["Report failure<br/>Keep route unchanged"]
-    check -->|Yes| change["Gateway checks backup<br/>Switch traffic, keep URL"]
-    change -->|5 healthy checks + approval| back["Return to Ramses<br/>Verify traffic, then release"]
+    budget -->|Voice| docker
+    budget -->|Internet| vm
+    check -->|No| failed["Report error<br/>Keep route"]
+    check -->|Yes| change["Verify backup<br/>Switch traffic<br/>Keep URL"]
+    change -->|5 healthy checks| approve["Operator<br/>approval"]
+    approve -->|Approved| back["Route back<br/>to Ramses<br/>Verify traffic"]
+    back -->|Verified| release["Release<br/>backup"]
     classDef normal fill:#eaf1ff,stroke:#4776bc,color:#142f56
     classDef control fill:#fff3db,stroke:#bd7616,color:#693707
     classDef recovery fill:#dff6ee,stroke:#2c8874,color:#104d42
     classDef error fill:#ffeded,stroke:#ce7575,color:#74292b
-    class voice,internet,beat,back normal
-    class probe,incident,queue,budget,gateway control
+    class voice,internet,beat,back,release normal
+    class probe,incident,queue,budget,gateway,approve control
     class docker,vm,container,guest,check,change recovery
     class warn,failed error
     class dashboard normal
-    style site fill:#f5f8ff,stroke:#91aed7,color:#173f77
-    style ctrl fill:#fffbf4,stroke:#d8ae6e,color:#663d04
-    style rec fill:#f3fcf9,stroke:#77b7a7,color:#1c564c
+    style site fill:transparent,stroke:#91aed7
+    style ctrl fill:transparent,stroke:#d8ae6e
+    style rec fill:transparent,stroke:#77b7a7
 ```
 
-Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
+Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone raises an alert. Each failed service gets one incident per outage.
 
 ## Dashboard data flow
 

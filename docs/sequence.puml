@@ -1,0 +1,116 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam SequenceMessageAlign center
+skinparam responseMessageBelowArrow false
+skinparam sequence {
+  ParticipantBorderThickness 0
+  ParticipantBorderColor #214768
+  ParticipantBackgroundColor #214768
+  ParticipantFontColor #FFFFFF
+  ParticipantFontSize 21
+  ParticipantFontStyle bold
+  LifeLineBorderColor #748EA7
+  LifeLineBackgroundColor #BBD8F8
+  ArrowColor #224765
+  ArrowFontColor #163650
+  ArrowFontSize 19
+  ArrowThickness 1.3
+  DividerBackgroundColor #E6EFF8
+  DividerBorderColor #B8CBDE
+  DividerFontColor #163C5D
+  DividerFontSize 20
+}
+title <size:28><color:#123754>PLAN B    /    Ramses service recovery</color></size>\n<size:18><color:#486680>Voice on Docker     •     Internet on QEMU     •     Initial budget of 1 CPU</color></size>\n
+skinparam SequenceGroupBorderColor #7594AE
+skinparam SequenceGroupFontSize 18
+skinparam SequenceGroupHeaderFontSize 18
+participant Dashboard as UI #244969
+participant Gateway as G #244969
+participant Ramses as R #A74823
+participant Monitor as M #244969
+participant Controller as C #244969
+participant Recovery as B #087666
+==  01    Detect the outage  ==
+UI -> C : Confirm each service stop separately
+activate UI #BBD8F8
+activate C #BBD8F8
+C -> R : Stop the selected container
+activate R #FFC5A7
+R --> C : Stopped
+deactivate R
+C --> UI : Stop confirmed
+deactivate C
+deactivate UI
+M -> R : Probe every 2 seconds
+activate M #BBD8F8
+M -> C : Report an incident after\n3 consecutive misses
+activate C #BBD8F8
+C --> M : 202 Accepted
+deactivate M
+deactivate C
+==  02    Recover by priority  ==
+UI -> C : Read status after the 5-second batch
+activate UI #BBD8F8
+activate C #BBD8F8
+C --> UI : JSON   ·   Voice starting, Internet queued
+deactivate C
+deactivate UI
+loop Voice first, then Internet once the operator adds capacity
+C -> B : Start reserved backup
+activate C #BBD8F8
+activate B #89DCCA
+B --> C : Health and ID verified
+deactivate B
+deactivate C
+G -> C : Poll for the verified backup
+activate G #BBD8F8
+activate C #BBD8F8
+C --> G : Incident ID and backup URL
+deactivate C
+G -> B : Check backup health and identity
+activate B #89DCCA
+B --> G : Service verified
+deactivate B
+G -> B : Route traffic to the backup
+activate B #89DCCA
+B --> G : 200 OK   ·   Client URL unchanged
+deactivate B
+deactivate G
+UI -> G : Read active route
+activate UI #BBD8F8
+activate G #BBD8F8
+G --> UI : Backup active
+deactivate G
+deactivate UI
+end
+==  03    Return each service to Ramses  ==
+M -> R : Probe primary
+activate M #BBD8F8
+activate R #FFC5A7
+R --> M : 5 consecutive successes
+deactivate R
+M ->> G : Eligible for return
+deactivate M
+UI -> G : Approve failback
+activate UI #BBD8F8
+activate G #BBD8F8
+G -> R : Verify ID and reroute
+activate R #FFC5A7
+R --> G : 200 OK from primary
+deactivate R
+G -> C : Request reset with the matching incident ID
+activate C #BBD8F8
+C -> B : Release after verifying\nroute and primary health
+activate B #89DCCA
+B --> C : Release confirmed
+deactivate B
+C --> G : Reset complete and capacity freed
+deactivate C
+G ->> M : Rearm detection
+G --> UI : Ramses is live
+deactivate G
+deactivate UI
+@enduml

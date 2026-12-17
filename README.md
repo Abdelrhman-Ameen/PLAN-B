@@ -4,7 +4,7 @@
 
 This university lab models Voice and Internet with two HTTP services. Clients keep one URL per service. The team will measure the interruption, verify recovery and switch traffic back to Ramses after it stabilizes. **Status** · Design and tasks ready. Implementation starts with the four first issues below.
 
-[System architecture](#system-architecture) · [Team roles](docs/team.md) · [Start here](#start-here) · [Task order](#task-order) · [Integration map](#integration-map)
+[System architecture](#system-architecture) · [Recovery sequence](#recovery-sequence) · [Team roles](docs/team.md) · [Start here](#start-here) · [Task order](#task-order) · [Integration map](#integration-map)
 
 ## System architecture
 
@@ -78,6 +78,16 @@ Dashed lines show status updates. Three misses on **all three** Ramses endpoints
 **Ramses** runs the primary services in Docker Compose. **Control** checks health, schedules recovery and directs traffic. **The recovery site** starts Voice in Docker and Internet in QEMU. The first drill uses three logical zones on one Linux host and simulates site loss by stopping only Ramses.
 
 [How we detect an outage](docs/operations.md#detect) · [Who recovers first](docs/operations.md#prioritize) · [How we return](docs/operations.md#recover-and-return) · [Shared API and ports](docs/operations.md#shared-contract)
+
+## Recovery sequence
+
+With one CPU available, Voice starts first. Internet waits until the operator adds capacity. The gateway verifies each backup before switching traffic. The controller releases the backup only after the gateway confirms that Ramses is serving requests again.
+
+![UML sequence showing outage detection, priority-based recovery and the operator-approved return to Ramses](docs/sequence.png)
+
+[Open full-size diagram](docs/sequence.png) · [Editable PlantUML source](docs/sequence.puml)
+
+To edit the diagram in Visual Paradigm Online, choose **More → Lab → Insert PlantUML** and paste the source. After editing, update both the source and the PNG preview.
 
 ## Dashboard data flow
 

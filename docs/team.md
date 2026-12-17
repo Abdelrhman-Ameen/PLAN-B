@@ -59,16 +59,24 @@ Dashed lines show status updates. Three misses on **all three** Ramses endpoints
 ## Dashboard data flow
 
 ```mermaid
-flowchart LR
-    dashboard["Abdelrahman · Dashboard<br/>Display JSON data"]
-    backend["PLAN B backend"]
-    dashboard -->|Stop container request| backend
-    backend -->|JSON status and events| dashboard
-    style dashboard fill:#eaf1ff,stroke:#4776bc,color:#142f56
-    style backend fill:#172e49,stroke:#172e49,color:#ffffff
+---
+config:
+  sequence:
+    mirrorActors: false
+    actorMargin: 95
+    height: 48
+    messageMargin: 38
+---
+sequenceDiagram
+    participant D as Dashboard
+    participant B as PLAN B backend
+    D->>B: Stop container
+    B-->>D: JSON status updates
 ```
 
-For a drill, the dashboard asks the backend to stop the selected Ramses container (Voice or Internet). It displays the JSON responses and subsequent status updates. The backend detects the outage and handles recovery.
+**Dashboard owner** · Abdelrahman
+
+Select **Voice** or **Internet** to request a stop at Ramses. The dashboard displays the JSON updates as the backend detects the outage and recovers the service.
 
 [Editable diagram](dashboard.drawio) · [Dashboard task #21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21)
 

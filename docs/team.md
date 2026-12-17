@@ -24,6 +24,7 @@ flowchart TD
         probe -->|Three misses per service| incident["One incident per outage<br/>for each failed service"]
         probe -.->|Slow or heartbeat only| warn["Alert only"]
         incident --> queue["Abdelrahman · Controller<br/>Port 8000 · 5 s batch<br/>Voice first"]
+        queue -.->|Status and budget| dashboard["Abdelrahman · Dashboard<br/>Streamlit · 8501"]
         queue --> budget["Reserve CPU and RAM<br/>Queue if unavailable"]
     end
     subgraph rec["Recovery site"]
@@ -47,12 +48,15 @@ flowchart TD
     class probe,incident,queue,budget,gateway control
     class docker,vm,container,guest,check,change recovery
     class warn,failed error
+    class dashboard normal
     style site fill:#f5f8ff,stroke:#91aed7,color:#173f77
     style ctrl fill:#fffbf4,stroke:#d8ae6e,color:#663d04
     style rec fill:#f3fcf9,stroke:#77b7a7,color:#1c564c
 ```
 
-Dashed lines show health observations. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
+Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
+
+The [Operations Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) reads service state, verified routes and resource reservations. Operators can request budget changes and failback through the existing APIs. Recovery continues if the dashboard closes.
 
 ### Team slide
 

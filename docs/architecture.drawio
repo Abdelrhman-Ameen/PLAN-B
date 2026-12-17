@@ -52,6 +52,9 @@
         <mxCell id="controller" value="&lt;b&gt;Controller · 8000&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px&quot;&gt;5 s batch · Voice takes priority&lt;/span&gt;" style="rounded=1;arcSize=12;fillColor=#FFF3D9;strokeColor=#B77B23;strokeWidth=1.5;fontSize=18;fontColor=#653D04;align=center;verticalAlign=middle;html=1;whiteSpace=wrap;fontFamily=Helvetica;" vertex="1" parent="1">
           <mxGeometry x="410" y="530" width="360" height="80" as="geometry" />
         </mxCell>
+        <mxCell id="dashboard" value="&lt;b&gt;Dashboard&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px&quot;&gt;Streamlit · 8501&lt;/span&gt;" style="rounded=1;arcSize=12;fillColor=#EAF2FF;strokeColor=#5784BF;strokeWidth=1.5;fontSize=18;fontColor=#123B6D;align=center;verticalAlign=middle;html=1;whiteSpace=wrap;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="825" y="530" width="290" height="80" as="geometry" />
+        </mxCell>
         <mxCell id="capacity" value="&lt;b&gt;CPU + RAM&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px&quot;&gt;available?&lt;/span&gt;" style="shape=rhombus;perimeter=rhombusPerimeter;fillColor=#FFF3D9;strokeColor=#B77B23;strokeWidth=1.5;fontSize=18;fontColor=#653D04;align=center;verticalAlign=middle;html=1;whiteSpace=wrap;fontFamily=Helvetica;" vertex="1" parent="1">
           <mxGeometry x="450" y="640" width="280" height="100" as="geometry" />
         </mxCell>
@@ -118,13 +121,16 @@
         <mxCell id="e10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="incident" target="controller">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="controller" target="capacity">
+        <mxCell id="e11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="controller" target="dashboard">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e12" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="capacity" target="wait">
+        <mxCell id="e12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="controller" target="capacity">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e13" value="Yes · Voice" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="capacity" target="docker">
+        <mxCell id="e13" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="capacity" target="wait">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" value="Yes · Voice" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="capacity" target="docker">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="520" y="790" />
@@ -132,7 +138,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e14" value="Yes · Internet" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.75;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="capacity" target="qemu">
+        <mxCell id="e15" value="Yes · Internet" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.75;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="capacity" target="qemu">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="660" y="790" />
@@ -140,19 +146,19 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e15" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="docker" target="container">
+        <mxCell id="e16" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="docker" target="container">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e16" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="qemu" target="guest">
+        <mxCell id="e17" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="qemu" target="guest">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e17" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="container" target="verify">
+        <mxCell id="e18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="container" target="verify">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitPerimeter=1;entryX=1;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="guest" target="verify">
+        <mxCell id="e19" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitPerimeter=1;entryX=1;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="guest" target="verify">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e19" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="verify" target="fail">
+        <mxCell id="e20" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.25;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="verify" target="fail">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="517.5" y="1168" />
@@ -160,7 +166,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e20" value="Yes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.75;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="verify" target="switch">
+        <mxCell id="e21" value="Yes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.75;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;exitPerimeter=0;exitY=0.75;" edge="1" parent="1" source="verify" target="switch">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="662.5" y="1168" />
@@ -168,13 +174,13 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e21" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="switch" target="stable">
+        <mxCell id="e22" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitPerimeter=1;entryX=0;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="switch" target="stable">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e22" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="stable" target="return">
+        <mxCell id="e23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitPerimeter=1;entryX=0.5;entryY=0;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="stable" target="return">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitPerimeter=1;entryX=1;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="return" target="release">
+        <mxCell id="e24" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitPerimeter=1;entryX=1;entryY=0.5;entryPerimeter=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#485F76;fontColor=#213B53;fontSize=14;labelBackgroundColor=#FFFFFF;dashed=0;" edge="1" parent="1" source="return" target="release">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
       </root>

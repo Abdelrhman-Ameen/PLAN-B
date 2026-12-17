@@ -30,6 +30,7 @@ flowchart TD
         probe -->|Three misses per service| incident["One incident per outage<br/>for each failed service"]
         probe -.->|Slow or heartbeat only| warn["Alert only"]
         incident --> queue["Controller<br/>Port 8000 · 5 s batch<br/>Voice first"]
+        queue -.->|Status and budget| dashboard["Operations Dashboard<br/>Streamlit · 8501"]
         queue --> budget["Reserve CPU and RAM<br/>Queue if unavailable"]
     end
     subgraph rec["Recovery site"]
@@ -53,12 +54,15 @@ flowchart TD
     class probe,incident,queue,budget,gateway control
     class docker,vm,container,guest,check,change recovery
     class warn,failed error
+    class dashboard normal
     style site fill:#f5f8ff,stroke:#91aed7,color:#173f77
     style ctrl fill:#fffbf4,stroke:#d8ae6e,color:#663d04
     style rec fill:#f3fcf9,stroke:#77b7a7,color:#1c564c
 ```
 
-Dashed lines show health observations. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
+Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
+
+The [Operations Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) reads service state, verified routes and resource reservations. Operators can request budget changes and failback through the existing APIs. Recovery continues if the dashboard closes.
 
 **Ramses** runs the primary services in Docker Compose. **Control** checks health, schedules recovery and directs traffic. **The recovery site** starts Voice in Docker and Internet in QEMU. The first drill uses three logical zones on one Linux host and simulates site loss by stopping only Ramses.
 
@@ -83,7 +87,7 @@ Pick one track. Switch branches, open task 1 and create your folder. Use the [ex
 | [Monitor 1/5 · #1](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/1) | `git switch monitor` | `monitor/` | Detect a simulated outage |
 | [Docker 1/5 · #2](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/2) | `git switch docker` | `docker_worker/` | Run the Voice image |
 | [QEMU 1/5 · #3](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) | `git switch qemu` | `qemu_worker/` | Reach a guest from the host |
-| [Control 1/5 · #4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) | `git switch orchestrator` | `orchestrator/` | Choose between two incidents |
+| [Control 1/6 · #4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) | `git switch orchestrator` | `orchestrator/` | Choose between two incidents |
 
 Monitor and Control can start with Python alone. Docker needs Docker Engine and the Compose plugin. QEMU needs QEMU, `qemu-img` and a Linux guest image. Keep guest images and credentials outside Git.
 
@@ -91,7 +95,7 @@ For each task, test your changes, commit and push to your branch. Open a pull re
 
 ## Task order
 
-Each track has its own **1–5** sequence and 18 estimated effort points. The number after **#** is the permanent GitHub issue number. **Needs** lists only required inputs from other tracks. A dash means you can proceed with your own work or test doubles. The [team diagram](docs/team.md) shows who works on each track. GitHub assignees are managed separately.
+Each track has five core tasks worth 18 estimated points. Control has one additional 2-point dashboard task. The number after **#** is the permanent GitHub issue number. **Needs** lists only required inputs from other tracks. A dash means you can proceed with your own work or test doubles. The [team diagram](docs/team.md) shows who works on each track. GitHub assignees are managed separately.
 
 <details>
 <summary><strong>Monitor</strong> · Monitor Ramses and switch client traffic</summary>
@@ -145,15 +149,16 @@ If task 4 is waiting, start [Docker 5/5 · #18](https://github.com/Abdelrhman-Am
 
 [Open Control issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues?q=is%3Aissue%20is%3Aopen%20label%3AControl%20sort%3Acreated-asc)
 
-If task 4 is waiting, start [Control 5/5 · #20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) after task 3.
+If task 4 is waiting, start [Control 5/6 · #20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) after task 3. [Control 6/6 · Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) can start with fixtures at any time.
 
 | Order | Task | Needs | Deliverable | Points |
 | --- | --- | --- | --- | ---: |
-| [1/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) | [#4 Prioritize Voice and Internet under a capacity limit](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) | — | Validated inventory and a priority queue | 4 |
-| [2/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) | [#8 Dispatch recovery and publish service state](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8) | — | Nonblocking dispatch and status API | 5 |
-| [3/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) | [#12 Change capacity and release backups after failback](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) | — | Live budget and safe reset | 3 |
-| [4/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) | [#16 Run a full Ramses outage with limited capacity](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) | Full-site outage and return timeline | 4 |
-| [5/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#20 Test worker faults and capacity accounting](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) | — | Fault handling regression suite | 2 |
+| [1/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) | [#4 Prioritize Voice and Internet under a capacity limit](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) | — | Validated inventory and a priority queue | 4 |
+| [2/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) | [#8 Dispatch recovery and publish service state](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8) | — | Nonblocking dispatch and status API | 5 |
+| [3/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) | [#12 Change capacity and release backups after failback](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) | — | Live budget and safe reset | 3 |
+| [4/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) | [#16 Run a full Ramses outage with limited capacity](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) | Full-site outage and return timeline | 4 |
+| [5/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#20 Test worker faults and capacity accounting](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) | — | Fault handling regression suite | 2 |
+| [6/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#21 Build the Ramses Operations Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) | — | Service routes, queue, capacity and incident timeline | 2 |
 
 </details>
 

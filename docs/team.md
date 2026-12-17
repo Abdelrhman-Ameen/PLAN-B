@@ -2,7 +2,7 @@
 
 ## Team architecture
 
-[Download editable diagram](team.drawio) · [Without names](../README.md#system-architecture) · [Operations guide](operations.md) · [Presentation slide](#team-slide)
+[Download editable diagram](team.drawio) · [Without names](../README.md#system-architecture) · [Operations guide](operations.md) · [Dashboard data flow](#dashboard-data-flow)
 
 To move boxes and reconnect arrows, download the `team.drawio` file and open it in [diagrams.net](https://app.diagrams.net/) using **File → Open From → Device**. The GitHub preview below uses Mermaid.
 
@@ -56,10 +56,20 @@ flowchart TD
 
 Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
 
-The [Operations Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) reads service state, verified routes and resource reservations. Operators can request budget changes and failback through the existing APIs. Recovery continues if the dashboard closes.
+## Dashboard data flow
 
-### Team slide
+```mermaid
+flowchart LR
+    dashboard["Abdelrahman · Dashboard<br/>Display JSON data"]
+    backend["PLAN B backend"]
+    dashboard -->|Stop container request| backend
+    backend -->|JSON status and events| dashboard
+    style dashboard fill:#eaf1ff,stroke:#4776bc,color:#142f56
+    style backend fill:#172e49,stroke:#172e49,color:#ffffff
+```
 
-![Ramses, Control and the recovery site with team roles](team.svg)
+For a drill, the dashboard asks the backend to stop the selected Ramses container (Voice or Internet). It displays the JSON responses and subsequent status updates. The backend detects the outage and handles recovery.
+
+[Editable diagram](dashboard.drawio) · [Dashboard task #21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21)
 
 [Task order and first issues](../README.md#task-order) · [Integration map](../README.md#integration-map)

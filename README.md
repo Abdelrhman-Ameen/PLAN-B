@@ -8,7 +8,7 @@ This university lab models Voice and Internet with two HTTP services. Clients ke
 
 ## System architecture
 
-[Download editable diagram](docs/architecture.drawio) · [With team names](docs/team.md) · [Operations guide](docs/operations.md) · [Presentation slide](#presentation-slide)
+[Download editable diagram](docs/architecture.drawio) · [With team names](docs/team.md) · [Operations guide](docs/operations.md) · [Dashboard data flow](#dashboard-data-flow)
 
 To move boxes and reconnect arrows, download the `architecture.drawio` file and open it in [diagrams.net](https://app.diagrams.net/) using **File → Open From → Device**. The GitHub preview below uses Mermaid.
 
@@ -62,11 +62,25 @@ flowchart TD
 
 Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
 
-The [Operations Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) reads service state, verified routes and resource reservations. Operators can request budget changes and failback through the existing APIs. Recovery continues if the dashboard closes.
-
 **Ramses** runs the primary services in Docker Compose. **Control** checks health, schedules recovery and directs traffic. **The recovery site** starts Voice in Docker and Internet in QEMU. The first drill uses three logical zones on one Linux host and simulates site loss by stopping only Ramses.
 
 [How we detect an outage](docs/operations.md#detect) · [Who recovers first](docs/operations.md#prioritize) · [How we return](docs/operations.md#recover-and-return) · [Shared API and ports](docs/operations.md#shared-contract)
+
+## Dashboard data flow
+
+```mermaid
+flowchart LR
+    dashboard["Operations Dashboard<br/>Display JSON data"]
+    backend["PLAN B backend"]
+    dashboard -->|Stop container request| backend
+    backend -->|JSON status and events| dashboard
+    style dashboard fill:#eaf1ff,stroke:#4776bc,color:#142f56
+    style backend fill:#172e49,stroke:#172e49,color:#ffffff
+```
+
+For a drill, the dashboard asks the backend to stop the selected Ramses container (Voice or Internet). It displays the JSON responses and subsequent status updates. The backend detects the outage and handles recovery.
+
+[Editable diagram](docs/dashboard.drawio) · [Dashboard task #21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21)
 
 ## Start here
 
@@ -205,7 +219,3 @@ flowchart TD
 **#13 and #14 can run in parallel.** Voice can start before QEMU is ready. Internet needs the Ramses services from #10, independently of the Voice test result. Use separate lab machines or take turns on one host.
 
 Both drills must pass before #15 and #16. The arrows include the order of work within each track. [Task order](#task-order) lists the exact dependencies on teammates. [Follow the rehearsal](docs/operations.md#rehearsal) · [All issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues)
-
-## Presentation slide
-
-![Ramses, Control and the recovery site](docs/architecture.svg)

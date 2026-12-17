@@ -1,0 +1,22 @@
+<mxfile host="app.diagrams.net" compressed="false">
+  <diagram id="dashboard-flow" name="Dashboard data flow">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="920" pageHeight="290">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="dashboard" value="Operations Dashboard&#xa;Display JSON data" style="rounded=1;arcSize=10;whiteSpace=wrap;fillColor=#EAF1FF;strokeColor=#4776BC;fontColor=#142F56;fontSize=18;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="40" y="70" width="250" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="backend" value="PLAN B backend" style="rounded=1;arcSize=10;whiteSpace=wrap;fillColor=#172E49;strokeColor=#172E49;fontColor=#FFFFFF;fontSize=18;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="630" y="70" width="250" height="150" as="geometry"/>
+        </mxCell>
+        <mxCell id="request" value="Stop container request" style="exitX=1;exitY=0.25;entryX=0;entryY=0.25;strokeWidth=2;strokeColor=#334D66;endArrow=block;labelBackgroundColor=#FFFFFF;fontColor=#172E49;fontSize=16;" edge="1" parent="1" source="dashboard" target="backend">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="updates" value="JSON status and events" style="exitX=0;exitY=0.75;entryX=1;entryY=0.75;strokeWidth=2;strokeColor=#334D66;endArrow=block;labelBackgroundColor=#FFFFFF;fontColor=#172E49;fontSize=16;" edge="1" parent="1" source="backend" target="dashboard">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

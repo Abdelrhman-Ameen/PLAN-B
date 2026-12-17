@@ -4,7 +4,7 @@
 
 This university lab models Voice and Internet with two HTTP services. Clients keep one URL per service. The team will measure the interruption, verify recovery and switch traffic back to Ramses after it stabilizes. **Status** · Design and tasks ready. Implementation starts with the four first issues below.
 
-[Architecture without names](docs/architecture.svg) · [Proposed team roles](docs/team.svg) · [Operations guide](docs/operations.md) · [Task order](#task-order) · [Integration map](#integration-map)
+[Architecture without names](docs/architecture.svg) · [Team roles](docs/team.svg) · [Operations guide](docs/operations.md) · [Task order](#task-order) · [Integration map](#integration-map)
 
 ![Ramses, Control and the alternate exchange](docs/architecture.svg)
 
@@ -39,7 +39,7 @@ For each task, test your changes, commit and push to your branch. Open a pull re
 
 ## Task order
 
-Each track has its own **1–5** sequence and 18 estimated effort points. The number after **#** is the permanent GitHub issue number. **Needs** lists only required inputs from other tracks. A dash means you can proceed with your own work or test doubles. The [team diagram](docs/team.svg) proposes roles. The issues have no assignees.
+Each track has its own **1–5** sequence and 18 estimated effort points. The number after **#** is the permanent GitHub issue number. **Needs** lists only required inputs from other tracks. A dash means you can proceed with your own work or test doubles. The [team diagram](docs/team.svg) shows who works on each track. GitHub assignees are managed separately.
 
 <details>
 <summary><strong>Monitor</strong> · Monitor Ramses and switch client traffic</summary>

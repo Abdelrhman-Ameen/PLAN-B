@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="956" viewBox="0 0 1600 956" role="img" aria-labelledby="title desc">
+<title id="title">PLAN B | Ramses exchange failover</title>
+<desc id="desc">The gateway connects clients to Ramses or a verified recovery endpoint. Independent probes feed a priority controller. The recovery site starts Voice in Docker and Internet in QEMU.</desc>
+<defs>
+<marker id="m0" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#19579B"/></marker>
+<marker id="m1" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#026B60"/></marker>
+<marker id="m2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#405870"/></marker>
+<marker id="m3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#9C480E"/></marker>
+<marker id="m4" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#132C46"/></marker>
+</defs>
+<rect x="0" y="0" width="1600" height="956" rx="0" fill="#F9FBFD" stroke="none" stroke-width="2"/>
+<text x="44" y="46" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="start" fill="#19579B">PLAN B     /     TELECOM OPERATIONS</text>
+<text x="44" y="98" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" text-anchor="start" fill="#132C46">Ramses exchange failover</text>
+<text x="1554" y="48" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="end" fill="#405870">SYSTEM ARCHITECTURE</text>
+<text x="1554" y="94" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="700" text-anchor="end" fill="#132C46">Detect   →   Prioritize   →   Recover</text>
+<rect x="543" y="130" width="514" height="65" rx="14" fill="#132C46" stroke="none" stroke-width="2"/>
+<text x="800" y="171" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="middle" fill="white">Clients    /    One URL per service</text>
+<path d="M800 195 V222" stroke="#132C46" stroke-width="3" fill="none" marker-end="url(#m4)"/>
+<rect x="40" y="223" width="382" height="532" rx="21" fill="#E6F0FC" stroke="#B7CDE8" stroke-width="2"/>
+<text x="62" y="265" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" text-anchor="start" fill="#132C46">Ramses</text>
+<text x="402" y="263" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="end" fill="#405870">PRIMARY SITE</text>
+<rect x="575" y="223" width="450" height="532" rx="21" fill="#EFF2F6" stroke="#C9D4DF" stroke-width="2"/>
+<text x="597" y="265" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" text-anchor="start" fill="#132C46">Control</text>
+<text x="1005" y="263" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="end" fill="#405870">OUTSIDE RAMSES</text>
+<rect x="1178" y="223" width="382" height="532" rx="21" fill="#DEF4ED" stroke="#AEDACC" stroke-width="2"/>
+<text x="1200" y="265" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" text-anchor="start" fill="#132C46">Recovery site</text>
+<text x="1540" y="263" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" text-anchor="end" fill="#405870">STANDBY</text>
+<rect x="60" y="291" width="342" height="178" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="80" y="324" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#19579B">Docker Compose</text>
+<text x="80" y="368" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="700" text-anchor="start" fill="#132C46">Voice</text>
+<text x="378" y="367" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="end" fill="#19579B">9001</text>
+<text x="80" y="411" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="700" text-anchor="start" fill="#132C46">Internet</text>
+<text x="378" y="410" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="end" fill="#19579B">9002</text>
+<text x="80" y="447" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Two HTTP service stand-ins</text>
+<rect x="60" y="488" width="342" height="111" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="80" y="530" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="start" fill="#132C46">Site heartbeat</text>
+<text x="378" y="529" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="end" fill="#19579B">9000</text>
+<text x="80" y="568" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="400" text-anchor="start" fill="#405870">Independent reachability check</text>
+<text x="65" y="645" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#19579B">Simulate an outage</text>
+<text x="65" y="681" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Stop one service or the entire</text>
+<text x="65" y="711" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Ramses Compose project.</text>
+<rect x="596" y="291" width="408" height="112" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="616" y="318" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#9C480E">Routing</text>
+<text x="616" y="351" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start" fill="#132C46">Client gateway  ·  8080</text>
+<text x="616" y="382" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Switch only after verification</text>
+<rect x="596" y="458" width="408" height="112" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="616" y="485" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#9C480E">Detection</text>
+<text x="616" y="518" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start" fill="#132C46">Health monitor</text>
+<text x="616" y="549" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Check the site and each service</text>
+<rect x="596" y="625" width="408" height="112" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="616" y="652" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#9C480E">Scheduling</text>
+<text x="616" y="685" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start" fill="#132C46">Controller  ·  8000</text>
+<text x="616" y="716" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Queue by priority, CPU and RAM</text>
+<path d="M800 570 V623" stroke="#9C480E" stroke-width="3" fill="none" marker-end="url(#m3)"/>
+<text x="816" y="603" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#9C480E">Incident</text>
+<path d="M981 625 H1013 V424 H973 V405" stroke="#9C480E" stroke-width="3" fill="none" marker-end="url(#m3)" stroke-dasharray="9 6"/>
+<text x="800" y="439" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="middle" fill="#9C480E">Gateway reads controller status</text>
+<rect x="1198" y="291" width="342" height="143" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="1217" y="320" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#026B60">Docker</text>
+<text x="1217" y="363" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start" fill="#132C46">Voice  ·  9101</text>
+<text x="1217" y="400" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Cached image → container</text>
+<rect x="1198" y="458" width="342" height="143" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="1217" y="487" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" text-anchor="start" fill="#026B60">QEMU</text>
+<text x="1217" y="530" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" text-anchor="start" fill="#132C46">Internet  ·  9102</text>
+<text x="1217" y="567" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#405870">Prepared disk → guest VM</text>
+<rect x="1198" y="624" width="342" height="113" rx="14" fill="white" stroke="none" stroke-width="2"/>
+<text x="1217" y="660" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#132C46">Recovery workers</text>
+<text x="1217" y="695" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="start" fill="#026B60">Docker 8101    /    QEMU 8102</text>
+<text x="1217" y="723" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="400" text-anchor="start" fill="#405870">Start, verify and release</text>
+<text x="498" y="330" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#405870">Normal</text>
+<text x="1102" y="330" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#405870">Failover</text>
+<text x="458" y="497" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#405870">Probes</text>
+<text x="1102" y="655" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#405870">Start</text>
+<text x="1102" y="728" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#405870">Result</text>
+<path d="M596 349 H404" stroke="#19579B" stroke-width="3" fill="none" marker-end="url(#m0)"/>
+<path d="M1004 349 H1196" stroke="#026B60" stroke-width="3" fill="none" marker-end="url(#m1)"/>
+<path d="M1145 349 V520 H1196" stroke="#026B60" stroke-width="3" fill="none" marker-end="url(#m1)"/>
+<path d="M596 516 H404" stroke="#405870" stroke-width="3" fill="none" marker-end="url(#m2)" stroke-dasharray="9 6"/>
+<path d="M508 516 V452 H404" stroke="#405870" stroke-width="3" fill="none" marker-end="url(#m2)" stroke-dasharray="9 6"/>
+<path d="M1004 672 H1196" stroke="#9C480E" stroke-width="3" fill="none" marker-end="url(#m3)" stroke-dasharray="9 6"/>
+<path d="M1198 700 H1006" stroke="#9C480E" stroke-width="3" fill="none" marker-end="url(#m3)" stroke-dasharray="9 6"/>
+<rect x="40" y="785" width="1520" height="135" rx="18" fill="#132C46" stroke="none" stroke-width="2"/>
+<text x="67" y="827" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="start" fill="#A8EAD9">01   Detect</text>
+<text x="67" y="863" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="white">Three missed checks per service.</text>
+<text x="67" y="893" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="white">A lost heartbeat alone only raises an alert.</text>
+<text x="588" y="827" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="start" fill="#A8EAD9">02   Prioritize</text>
+<text x="588" y="863" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="white">Voice starts first if both fail in one batch.</text>
+<text x="588" y="893" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="white">Internet waits for CPU and RAM.</text>
+<text x="1100" y="827" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" text-anchor="start" fill="#A8EAD9">03   Recover and return</text>
+<text x="1100" y="863" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="white">Verify the backup before routing.</text>
+<text x="1100" y="893" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="white">Return after stable checks and approval.</text>
+</svg>

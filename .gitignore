@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.pem
+*.key
+*.qcow2
+*.raw
+*.img
+*.iso
+*.vmdk
+*.vdi
+*.vhd*
+.lab/
+*.log

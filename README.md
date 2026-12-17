@@ -4,9 +4,65 @@
 
 This university lab models Voice and Internet with two HTTP services. Clients keep one URL per service. The team will measure the interruption, verify recovery and switch traffic back to Ramses after it stabilizes. **Status** · Design and tasks ready. Implementation starts with the four first issues below.
 
-[Architecture without names](docs/architecture.svg) · [Team roles](docs/team.svg) · [Operations guide](docs/operations.md) · [Task order](#task-order) · [Integration map](#integration-map)
+[System architecture](#system-architecture) · [Team roles](docs/team.md) · [Start here](#start-here) · [Task order](#task-order) · [Integration map](#integration-map)
 
-![Ramses, Control and the alternate exchange](docs/architecture.svg)
+## System architecture
+
+[Download editable diagram](docs/architecture.drawio) · [With team names](docs/team.md) · [Operations guide](docs/operations.md) · [Presentation slide](#presentation-slide)
+
+To move boxes and reconnect arrows, download the `architecture.drawio` file and open it in [diagrams.net](https://app.diagrams.net/) using **File → Open From → Device**. The GitHub preview below uses Mermaid.
+
+```mermaid
+flowchart TD
+    user(["Stable client URL"]) --> gateway["Gateway · 8080"]
+    subgraph site["Ramses · Docker Compose"]
+        voice["Voice · 9001"]
+        internet["Internet · 9002"]
+        beat["Heartbeat · 9000"]
+    end
+    gateway -->|Normal route| voice
+    gateway -->|Normal route| internet
+    voice -.-> probe
+    internet -.-> probe
+    beat -.-> probe
+    subgraph ctrl["Control"]
+        probe["Health monitor<br/>Every 2 s · timeout 1 s"]
+        probe -->|Three misses per service| incident["One incident per outage<br/>for each failed service"]
+        probe -.->|Slow or heartbeat only| warn["Alert only"]
+        incident --> queue["Controller<br/>Port 8000 · 5 s batch<br/>Voice first"]
+        queue --> budget["Reserve CPU and RAM<br/>Queue if unavailable"]
+    end
+    subgraph rec["Recovery site"]
+        docker["Docker worker<br/>Port 8101"]
+        vm["QEMU worker<br/>Port 8102"]
+        docker --> container["Voice container · 9101"]
+        vm --> guest["Internet guest · 9102"]
+        container --> check{"Healthy and<br/>correct identity?"}
+        guest --> check
+    end
+    budget -->|Voice admitted| docker
+    budget -->|Internet admitted| vm
+    check -->|No| failed["Report failure<br/>Keep route unchanged"]
+    check -->|Yes| change["Gateway checks backup<br/>Switch traffic, keep URL"]
+    change -->|5 healthy checks + approval| back["Return to Ramses<br/>Verify traffic, then release"]
+    classDef normal fill:#eaf1ff,stroke:#4776bc,color:#142f56
+    classDef control fill:#fff3db,stroke:#bd7616,color:#693707
+    classDef recovery fill:#dff6ee,stroke:#2c8874,color:#104d42
+    classDef error fill:#ffeded,stroke:#ce7575,color:#74292b
+    class voice,internet,beat,back normal
+    class probe,incident,queue,budget,gateway control
+    class docker,vm,container,guest,check,change recovery
+    class warn,failed error
+    style site fill:#f5f8ff,stroke:#91aed7,color:#173f77
+    style ctrl fill:#fffbf4,stroke:#d8ae6e,color:#663d04
+    style rec fill:#f3fcf9,stroke:#77b7a7,color:#1c564c
+```
+
+Dashed lines show health observations. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone never starts a backup.
+
+### Presentation slide
+
+![Ramses, Control and the recovery site](docs/architecture.svg)
 
 **Ramses** runs the primary services in Docker Compose. **Control** checks health, schedules recovery and directs traffic. **The recovery site** starts Voice in Docker and Internet in QEMU. The first drill uses three logical zones on one Linux host and simulates site loss by stopping only Ramses.
 
@@ -39,7 +95,7 @@ For each task, test your changes, commit and push to your branch. Open a pull re
 
 ## Task order
 
-Each track has its own **1–5** sequence and 18 estimated effort points. The number after **#** is the permanent GitHub issue number. **Needs** lists only required inputs from other tracks. A dash means you can proceed with your own work or test doubles. The [team diagram](docs/team.svg) shows who works on each track. GitHub assignees are managed separately.
+Each track has its own **1–5** sequence and 18 estimated effort points. The number after **#** is the permanent GitHub issue number. **Needs** lists only required inputs from other tracks. A dash means you can proceed with your own work or test doubles. The [team diagram](docs/team.md) shows who works on each track. GitHub assignees are managed separately.
 
 <details>
 <summary><strong>Monitor</strong> · Monitor Ramses and switch client traffic</summary>

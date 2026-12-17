@@ -1,6 +1,6 @@
 # Ramses operations guide
 
-[Architecture without names](architecture.svg) · [Decision rules](#detect) · [Shared contract](#shared-contract) · [Drill](#rehearsal) · [Team tasks](../README.md#task-order)
+[Architecture without names](../README.md#system-architecture) · [Team architecture](team.md#team-architecture) · [Decision rules](#detect) · [Shared contract](#shared-contract) · [Drill](#rehearsal) · [Team tasks](../README.md#task-order)
 
 The July 2025 Ramses exchange fire disrupted fixed internet and mobile voice and data services. [Ahram Online’s account](https://english.ahram.org.eg/NewsContent/50/1201/549665/AlAhram-Weekly/Egypt/Recovering-from-the-Ramses-fire.aspx) also describes operations moving to other exchanges. The lab models that problem with independent **Voice** and **Internet** HTTP endpoints. The priorities, time limits and site layout below are experiment settings.
 

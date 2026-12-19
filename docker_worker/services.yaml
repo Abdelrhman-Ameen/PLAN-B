@@ -1,0 +1,7 @@
+services:
+  voice:
+    runtime: docker
+    cpu: 1
+    ram_mib: 512
+    backup_port: 9101
+    image: planb/demo:v1

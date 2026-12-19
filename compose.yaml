@@ -1,0 +1,36 @@
+name: ramses
+
+x-demo: &demo
+  image: planb/demo:v1
+  pull_policy: never
+  restart: "no"
+  stop_grace_period: 2s
+  healthcheck:
+    test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=1).close()"]
+    interval: 2s
+    timeout: 2s
+    retries: 3
+
+services:
+  voice:
+    <<: *demo
+    environment:
+      SERVICE_ID: voice
+      ROLE: primary
+      DEMO_MODE: ${VOICE_DEMO_MODE:-normal}
+    ports:
+      - "127.0.0.1:9001:8080"
+  internet:
+    <<: *demo
+    environment:
+      SERVICE_ID: internet
+      ROLE: primary
+    ports:
+      - "127.0.0.1:9002:8080"
+  heartbeat:
+    <<: *demo
+    environment:
+      SERVICE_ID: heartbeat
+      ROLE: primary
+    ports:
+      - "127.0.0.1:9000:8080"

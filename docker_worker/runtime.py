@@ -2,8 +2,9 @@ import json
 import subprocess
 import time
 from dataclasses import dataclass
-from urllib.error import URLError
-from urllib.request import urlopen
+from http.client import HTTPException
+
+import requests
 
 
 MANAGED_LABEL = "planb.worker"
@@ -39,8 +40,8 @@ def docker_cli(args, timeout):
 
 
 def probe(url, timeout):
-    with urlopen(url, timeout=timeout) as response:
-        return response.status, response.read()
+    response = requests.get(url, timeout=timeout, allow_redirects=False)
+    return response.status_code, response.content
 
 
 class DockerRuntime:
@@ -83,7 +84,13 @@ class DockerRuntime:
             if container["State"]["Running"]:
                 binding = container["NetworkSettings"]["Ports"].get("8080/tcp") or []
                 expected = {"HostIp": "127.0.0.1", "HostPort": str(service.backup_port)}
-                if expected not in binding or container["Config"]["Image"] != service.image:
+                limits = container["HostConfig"]
+                if (
+                    expected not in binding
+                    or container["Config"]["Image"] != service.image
+                    or limits.get("NanoCpus") != service.cpu * 1_000_000_000
+                    or limits.get("Memory") != service.ram_mib * 1024 * 1024
+                ):
                     raise DockerError("Managed container does not match configuration")
                 self.wait_until_ready(service, service_id, deadline)
                 return
@@ -123,18 +130,22 @@ class DockerRuntime:
                 timeout = max(0.001, min(1, deadline - time.monotonic()))
                 health, _ = self.request(f"{service.backup_url}/health", timeout)
                 remaining = deadline - time.monotonic()
-                if health == 200 and remaining > 0:
+                if health != 200:
+                    last_error = f"health endpoint returned HTTP {health}"
+                elif remaining > 0:
                     status, body = self.request(f"{service.backup_url}/", min(1, remaining))
-                    identity = json.loads(body)
-                    if (
-                        status == 200
-                        and isinstance(identity, dict)
-                        and all(identity.get(key) == value for key, value in expected.items())
-                        and time.monotonic() <= deadline
-                    ):
-                        return
-                    last_error = "backup identity did not match"
-            except (URLError, OSError, ValueError) as exc:
+                    if status != 200:
+                        last_error = f"identity endpoint returned HTTP {status}"
+                    else:
+                        identity = json.loads(body)
+                        if (
+                            isinstance(identity, dict)
+                            and all(identity.get(key) == value for key, value in expected.items())
+                            and time.monotonic() <= deadline
+                        ):
+                            return
+                        last_error = "backup identity did not match"
+            except (HTTPException, OSError, ValueError) as exc:
                 last_error = str(exc)
             time.sleep(max(0, min(0.15, deadline - time.monotonic())))
         raise DockerError(f"Backup did not become healthy: {last_error}")

@@ -3,7 +3,7 @@
 Install the project dependencies and build the local image if needed. Use `httpx` for the FastAPI tests.
 
 ```sh
-python -m pip install fastapi uvicorn pyyaml pytest httpx
+python -m pip install fastapi uvicorn requests pyyaml pytest httpx
 docker build -t planb/demo:v1 demo
 python -m pytest -q tests/test_docker_worker.py
 python -m docker_worker.api

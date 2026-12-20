@@ -1,11 +1,15 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from http.client import IncompleteRead
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 
+import pytest
+import requests
 from fastapi.testclient import TestClient
 
 from docker_worker.api import create_app
-from docker_worker.runtime import DockerRuntime, Service
+from docker_worker.runtime import DockerRuntime, Service, probe
 
 
 INCIDENT = {"incident_id": "cfa506f7-3473-4131-9b59-8387a40860c6", "service_id": "voice"}
@@ -38,6 +42,7 @@ class FakeDocker:
             self.container = {
                 "Id": "owned-id",
                 "Config": {"Labels": labels, "Image": IMAGE},
+                "HostConfig": {"NanoCpus": 1_000_000_000, "Memory": 512 * 1024 * 1024},
                 "State": {"Running": not self.port_conflict},
                 "NetworkSettings": {"Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "9101"}]}},
             }
@@ -50,13 +55,13 @@ class FakeDocker:
         return CompletedProcess(args, 0, "", "")
 
 
-def client_for(cli, health=200, service_id="voice"):
-    def probe(url, timeout):
+def client_for(cli, health=200, service_id="voice", request=None):
+    def fake_probe(url, timeout):
         if url.endswith("/health"):
             return health, b""
         return 200, json.dumps({"service_id": service_id, "role": "backup"}).encode()
 
-    runtime = DockerRuntime(cli=cli, request=probe, startup_timeout=0.5)
+    runtime = DockerRuntime(cli=cli, request=request or fake_probe, startup_timeout=0.5)
     return TestClient(create_app({"voice": Service(IMAGE, 1, 512, 9101)}, runtime))
 
 
@@ -112,3 +117,53 @@ def test_unmanaged_container_is_preserved_and_unknown_service_is_rejected():
         assert client.post("/release", json=INCIDENT).status_code == 409
     assert cli.container["Id"] == "unrelated-id"
     assert not cli.removed
+
+
+@pytest.mark.parametrize("interrupted_path", ["/health", "/"])
+def test_interrupted_response_returns_failure_and_removes_failed_start(interrupted_path):
+    cli = FakeDocker()
+
+    def request(url, timeout):
+        if url.endswith(interrupted_path):
+            raise IncompleteRead(b"{", 10)
+        return 200, b""
+
+    with client_for(cli, request=request) as client:
+        response = client.post("/recover", json=INCIDENT)
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+    assert "IncompleteRead" in response.json()["error"]
+    assert cli.removed == ["owned-id"]
+    assert cli.container is None
+
+
+@pytest.mark.parametrize(("field", "value"), [("NanoCpus", 500_000_000), ("Memory", 256 * 1024 * 1024)])
+def test_existing_container_with_changed_resource_limits_is_rejected(field, value):
+    cli = FakeDocker()
+    with client_for(cli) as client:
+        assert client.post("/recover", json=INCIDENT).json()["status"] == "ready"
+        cli.container["HostConfig"][field] = value
+        result = client.post("/recover", json=INCIDENT).json()
+    assert result["status"] == "failed"
+    assert "does not match configuration" in result["error"]
+    assert cli.run_calls == 1
+    assert cli.container["Id"] == "owned-id"
+    assert not cli.removed
+
+
+@pytest.mark.parametrize(("redirect_path", "endpoint"), [("/health", "health"), ("/", "identity")])
+def test_redirect_is_not_followed_or_accepted(monkeypatch, redirect_path, endpoint):
+    cli = FakeDocker()
+
+    def get(url, *, timeout, allow_redirects):
+        assert 0 < timeout <= 1
+        if url.endswith(redirect_path) and not allow_redirects:
+            return SimpleNamespace(status_code=302, content=b"")
+        return SimpleNamespace(status_code=200, content=b'{"service_id":"voice","role":"backup"}')
+
+    monkeypatch.setattr(requests, "get", get)
+    with client_for(cli, request=probe) as client:
+        result = client.post("/recover", json=INCIDENT).json()
+    assert result["status"] == "failed"
+    assert f"{endpoint} endpoint returned HTTP 302" in result["error"]
+    assert cli.removed == ["owned-id"]

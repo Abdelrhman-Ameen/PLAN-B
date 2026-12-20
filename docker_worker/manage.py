@@ -17,8 +17,16 @@ def confirm(message):
     return input(f"{message} [y/N] ").strip().lower() in ("y", "yes")
 
 
+def prompt_dockerfile_path():
+    path = Path(input("Dockerfile path: ").strip())
+    try:
+        return path.expanduser().resolve()
+    except RuntimeError as exc:
+        raise ValueError(f"Cannot resolve Dockerfile path '{path}'. Check the path and try again.") from exc
+
+
 def write_dockerfile():
-    path = Path(input("Dockerfile path: ").strip()).expanduser()
+    path = prompt_dockerfile_path()
     if not path.parent.is_dir() or (path.exists() and not path.is_file()):
         raise ValueError("Choose a file in an existing directory.")
     print("Enter Dockerfile contents. Enter END on its own line to finish.")
@@ -27,7 +35,7 @@ def write_dockerfile():
         lines.append(line)
     if not any(line.strip() for line in lines):
         raise ValueError("Dockerfile contents cannot be empty.")
-    if confirm(f"Write to {path.resolve()}?"):
+    if confirm(f"Write to {path}?"):
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"Wrote {path}.")
     else:
@@ -35,7 +43,7 @@ def write_dockerfile():
 
 
 def build_image():
-    path = Path(input("Dockerfile path: ").strip()).expanduser().resolve()
+    path = prompt_dockerfile_path()
     if not path.is_file():
         raise ValueError("Dockerfile does not exist or is not a file.")
     name = input("Image name: ").strip()

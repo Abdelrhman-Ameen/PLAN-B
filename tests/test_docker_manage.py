@@ -48,6 +48,20 @@ def test_invalid_paths_and_tags_are_rejected(menu, tmp_path):
     assert commands == []
 
 
+@pytest.mark.parametrize("choice", ["1", "2"])
+def test_unresolved_home_keeps_menu_open(menu, monkeypatch, capsys, choice):
+    commands, answer = menu
+
+    def missing_home(path):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(manage.Path, "expanduser", missing_home)
+    answer(choice, "~unknown/Dockerfile", "3", "0")
+    manage.main()
+    assert "Cannot resolve Dockerfile path" in capsys.readouterr().out
+    assert commands == [("image", "ls"), ("container", "ls")]
+
+
 def test_stop_is_confirmed_and_only_scopes_to_ramses_primaries(menu, capsys):
     commands, answer = menu
     answer("unimind-backend-1")

@@ -85,10 +85,10 @@ def registry_command(*args, timeout):
         error = (exc.stderr or exc.stdout or "").lower()
         if any(message in error for message in ("toomanyrequests", "rate limit", "429 too many requests")):
             print("Docker Hub rate limit reached. Wait for the quota to reset or sign in, then retry.")
-        elif any(message in error for message in (
+        elif error.strip() == "503" or any(message in error for message in (
             "no such host", "connection refused", "connection reset", "timed out", "timeout",
             "network is unreachable", "no route to host", "service unavailable", "unexpected eof",
-            "tls handshake", "502 bad gateway", "503", "504 gateway timeout",
+            "tls handshake", "502 bad gateway", "http 503", "status code: 503", "504 gateway timeout",
         )):
             print("Could not reach the registry. Check your network connection or use the local image cache.")
         elif args[0] == "pull" and any(message in error for message in ("manifest unknown", "not found")):

@@ -75,8 +75,10 @@ def test_pull_requires_confirmed_explicit_tag_then_inspects_result(monkeypatch, 
 
 @pytest.mark.parametrize(("failure", "message"), [
     ("manifest unknown", "was not found. Verify the repository and tag"),
+    ("manifest for busybox:build503 not found: manifest unknown", "busybox:build503 was not found"),
     ("toomanyrequests: pull rate limit", "Docker Hub rate limit reached"),
     ("dial tcp: lookup registry-1.docker.io: no such host", "Could not reach the registry"),
+    ("unexpected HTTP status code: 503", "Could not reach the registry"),
 ])
 def test_failed_pull_keeps_local_search_available(monkeypatch, answer, capsys, failure, message):
     def docker(*args, capture=False, timeout=None):
@@ -86,7 +88,7 @@ def test_failed_pull_keeps_local_search_available(monkeypatch, answer, capsys, f
         return "planb/demo:v1\tsha256:cached"
 
     monkeypatch.setattr(manage, "run_docker", docker)
-    answer("busybox", "test-tag", "y", "planb/demo", "v1")
+    answer("busybox", "build503", "y", "planb/demo", "v1")
     manage.pull_image()
     manage.search_local_images()
     output = capsys.readouterr().out

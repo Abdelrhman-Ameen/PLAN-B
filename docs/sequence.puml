@@ -1,0 +1,28 @@
+@startuml
+actor Operator
+participant "Ramses VM" as R
+participant Monitor as M
+participant Controller as C
+participant "Backup Docker Worker" as W
+participant Gateway as G
+participant "Backup HTTP Service" as B
+Operator -> R : Stop VM
+M -> R : Check heartbeat and each primary
+M -> C : One incident per failed service
+note over C : Batch, prioritize, reserve resources
+C -> W : Recover Voice
+W --> C : Ready after verification
+G -> C : Read ready incident
+G -> B : Probe health and identity
+note over G : Switch Voice
+Operator -> C : Raise budget
+C -> W : Start queued backups
+Operator -> R : Restore VM and primaries
+M -> R : Verify five healthy checks
+Operator -> G : Approve return
+G -> R : Route back and verify
+G -> C : Request reset
+C -> W : Release backup
+W --> C : Release confirmed
+note over C : Free reserved resources
+@enduml

@@ -1,250 +1,209 @@
 # PLAN B · Ramses exchange recovery
 
-**Detect → Prioritize → Recover.** If Ramses goes offline and the alternate exchange can restore only one service, which one should come back first?
-
-This university lab models Voice and Internet with two HTTP services. Clients keep one URL per service. The team will measure the interruption, verify recovery and switch traffic back to Ramses after it stabilizes. **Status** · Design and tasks ready. Implementation starts with the four first issues below.
-
-[System architecture](#system-architecture) · [Team roles](docs/team.md) · [Start here](#start-here) · [Task order](#task-order) · [Integration map](#integration-map)
+PLAN B is a university lab that simulates the loss of Ramses exchange. Internet, Voice, SMS and USSD are independent HTTP stand-ins. The lab measures how long clients lose service and how priority changes the recovery order.
 
 ## System architecture
-
-[Download editable diagram](docs/architecture.drawio) · [With team names](docs/team.md) · [Operations guide](docs/operations.md) · [Dashboard data flow](#dashboard-data-flow)
-
-To move boxes and reconnect arrows, download the `architecture.drawio` file and open it in [diagrams.net](https://app.diagrams.net/) using **File → Open From → Device**. The GitHub preview below uses Mermaid.
 
 ```mermaid
 ---
 config:
-  htmlLabels: false
+  theme: base
   flowchart:
     htmlLabels: false
-    nodeSpacing: 36
-    rankSpacing: 40
-    subGraphTitleMargin:
-      bottom: 10
+    curve: stepAfter
+    nodeSpacing: 22
+    rankSpacing: 34
+  themeVariables:
+    lineColor: "#929292"
+    clusterBkg: "#303030"
+    clusterBorder: "#656565"
+    titleColor: "#ffffff"
+    textColor: "#ffffff"
+    edgeLabelBackground: "#303030"
 ---
-flowchart TD
-    user(["Client URL"]) --> gateway["Gateway<br/>Port 8080"]
-    subgraph site["Ramses · Compose"]
-        voice["Voice<br/>Port 9001"]
-        beat["Heartbeat<br/>Port 9000"]
-        internet["Internet<br/>Port 9002"]
+flowchart TB
+    host("Physical Machine") --> control("Controller + Monitoring + Gateway")
+    host --> qemu("QEMU")
+
+    subgraph primary["VM 1 - Ramses Central"]
+        linux1("Linux OS") --> hb1("Heartbeat Agent")
+        linux1 --> docker1("Docker Engine")
+        docker1 --> internet("Internet") & voice("Voice") & sms("SMS") & ussd("USSD")
     end
-    gateway -->|Normal| voice
-    gateway ~~~ beat
-    gateway -->|Normal| internet
-    voice -.-> probe
-    beat -.-> probe
-    internet -.-> probe
-    subgraph ctrl[" "]
-        probe["Control<br/>Health checks<br/>Poll every 2 s<br/>Timeout 1 s"]
-        probe -->|3 misses| incident["One incident<br/>per service"]
-        probe -.->|Slow response| warn["Alert only"]
-        incident --> queue["Controller<br/>Port 8000<br/>5 s batch<br/>Voice first"]
-        queue -.->|Status| dashboard["Dashboard<br/>Streamlit<br/>Port 8501"]
-        queue --> budget["Reserve CPU<br/>and RAM<br/>Wait if full"]
+
+    subgraph backup["VM 2 - Backup Central"]
+        linux2("Linux OS") --> hb2("Heartbeat Agent")
+        linux2 --> worker("Docker Worker")
+        linux2 --> docker2("Docker Engine")
+        worker --> docker2
+        docker2 --> ib("Internet Backup") & vb("Voice Backup") & sb("SMS Backup") & ub("USSD Backup")
     end
-    subgraph rec["Recovery site"]
-        docker["Docker worker<br/>Port 8101"]
-        vm["QEMU worker<br/>Port 8102"]
-        docker --> container["Voice<br/>Container<br/>Port 9101"]
-        vm --> guest["Internet<br/>Guest VM<br/>Port 9102"]
-        container --> check{"Healthy?<br/>Correct ID?"}
-        guest --> check
-    end
-    budget -->|Voice| docker
-    budget -->|Internet| vm
-    check -->|No| failed["Report error<br/>Keep route"]
-    check -->|Yes| change["Verify backup<br/>Switch traffic<br/>Keep URL"]
-    change -->|5 healthy checks| approve["Operator<br/>approval"]
-    approve -->|Approved| back["Route back<br/>to Ramses<br/>Verify traffic"]
-    back -->|Verified| release["Release<br/>backup"]
-    classDef normal fill:#eaf1ff,stroke:#4776bc,color:#142f56
-    classDef control fill:#fff3db,stroke:#bd7616,color:#693707
-    classDef recovery fill:#dff6ee,stroke:#2c8874,color:#104d42
-    classDef error fill:#ffeded,stroke:#ce7575,color:#74292b
-    class voice,internet,beat,back,release normal
-    class probe,incident,queue,budget,gateway,approve control
-    class docker,vm,container,guest,check,change recovery
-    class warn,failed error
-    class dashboard normal
-    style site fill:transparent,stroke:#91aed7
-    style ctrl fill:transparent,stroke:#d8ae6e
-    style rec fill:transparent,stroke:#77b7a7
+
+    qemu --> primary & backup
+    control -.-> primary & backup
+    classDef normal fill:#050505,stroke:#14654e,color:#fff;
+    classDef heartbeat fill:#050505,stroke:#2aafff,color:#fff;
+    classDef standby fill:#050505,stroke:#d6a535,color:#fff;
+    class host,control,qemu,linux1,linux2,docker1,docker2,worker,internet,voice,sms,ussd normal;
+    class hb1,hb2 heartbeat;
+    class ib,vb,sb,ub standby;
+    style primary fill:#303030,stroke:#656565,color:#fff
+    style backup fill:#303030,stroke:#656565,color:#fff
 ```
 
-Dashed lines show status updates. Three misses on **all three** Ramses endpoints mean the site is unreachable from Control. A heartbeat failure alone raises an alert. Each failed service gets one incident per outage.
+[Move boxes in diagrams.net](docs/architecture.drawio) · [Editable Mermaid source](docs/architecture.mmd) · [Architecture with owners](docs/team.md) · [API and port map](docs/operations.md#shared-contract)
 
-**Ramses** runs the primary services in Docker Compose. **Control** checks health, schedules recovery and directs traffic. **The recovery site** starts Voice in Docker and Internet in QEMU. The first drill uses three logical zones on one Linux host and simulates site loss by stopping only Ramses.
+QEMU runs two Linux guests on one physical host. The host runs Control outside both guests. Ramses runs the four primaries. The backup guest stays running with cached images and starts backup containers on demand. The heartbeat agents run under Linux independently of Docker. Dashed arrows show host probes, routing and recovery requests. A shared host failure stops the entire lab.
 
-[How we detect an outage](docs/operations.md#detect) · [Who recovers first](docs/operations.md#prioritize) · [How we return](docs/operations.md#recover-and-return) · [Shared API and ports](docs/operations.md#shared-contract)
+## Recovery sequence
+
+```mermaid
+sequenceDiagram
+    actor O as Operator
+    participant R as Ramses VM
+    participant M as Monitor
+    participant C as Controller
+    participant W as Backup Docker Worker
+    participant G as Gateway
+    participant B as Backup HTTP Service
+    O->>R: Stop the VM
+    M->>R: Probe heartbeat and each primary
+    M->>C: Send one incident per failed service
+    Note over C: Collect for 5 seconds, rank, reserve CPU and RAM
+    C->>W: Recover Voice
+    W-->>C: Ready after health and identity checks
+    G->>C: Read matching incident and backup URL
+    G->>B: Probe health and identity
+    Note over G: Switch Voice after verification
+    O->>C: Raise the backup budget
+    C->>W: Start queued backups as capacity allows
+    O->>R: Restart the VM and primaries
+    M->>R: Confirm five consecutive healthy checks
+    O->>G: Approve return for the service
+    G->>R: Route back and verify the primary
+    G->>C: Request reset with the matching incident
+    C->>W: Release the backup container
+    W-->>C: Confirm release
+    Note over C: Free the reservation
+```
+
+[Full-size sequence](docs/sequence.png) · [Editable PlantUML source](docs/sequence.puml) · [Detection and failback rules](docs/operations.md#detect)
 
 ## Dashboard data flow
 
 ```mermaid
----
-config:
-  sequence:
-    mirrorActors: false
-    actorMargin: 95
-    height: 48
-    messageMargin: 38
----
 sequenceDiagram
-    participant D as Dashboard
+    participant D as Operations Dashboard
     participant B as PLAN B backend
-    D->>B: Stop container
-    B-->>D: JSON status updates
+    D->>B: Confirmed stop request for a Ramses primary
+    B-->>D: Stop result
+    D->>B: Read status
+    B-->>D: JSON services, routes, budget and alerts
 ```
 
-Select **Voice** or **Internet** to request a stop at Ramses. The dashboard displays the JSON updates as the backend detects the outage and recovers the service.
-
-[Editable diagram](docs/dashboard.drawio) · [Dashboard task #21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21)
+[Editable dashboard diagram](docs/dashboard.drawio) · [Dashboard task #21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21)
 
 ## Start here
 
-Use Linux, Git, GitHub CLI and Python 3.11+. Sign in with `gh auth login` using an account with repository access.
+Use Linux and Python 3.11 or later. QEMU and Docker Compose are needed for the live lab. Start with the [local fixtures](docs/operations.md#shared-contract).
 
 ```sh
 gh repo clone Abdelrhman-Ameen/PLAN-B
 cd PLAN-B
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install fastapi uvicorn requests pyyaml pytest
+python -m pip install pytest pyyaml requests fastapi uvicorn httpx
 ```
 
-Pick one track. Switch branches, open task 1 and create your folder. Use the [example inventory and messages](docs/operations.md#shared-contract) as local fixtures until the other tracks are ready.
+| Person | Track branch | Start with |
+| --- | --- | --- |
+| Mariam | `monitor` | [#1](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/1) Monitor decisions |
+| Farha | `docker` | [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26) Worker and [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) Compose |
+| Hassan | `qemu` | [#3](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) Linux guests |
+| Abdelrahman | `orchestrator` | [#4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) Scheduler |
 
-| First issue | Branch | Folder | First result |
-| --- | --- | --- | --- |
-| [Monitor 1/5 · #1](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/1) | `git switch monitor` | `monitor/` | Detect a simulated outage |
-| [Docker 1/5 · #2](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/2) | `git switch docker` | `docker_worker/` | Run the Voice image |
-| [QEMU 1/5 · #3](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) | `git switch qemu` | `qemu_worker/` | Reach a guest from the host |
-| [Control 1/6 · #4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) | `git switch orchestrator` | `orchestrator/` | Choose between two incidents |
-
-Monitor and Control can start with Python alone. Docker needs Docker Engine and the Compose plugin. QEMU needs QEMU, `qemu-img` and a Linux guest image. Keep guest images and credentials outside Git.
-
-For each task, test your changes, commit and push to your branch. Open a pull request into `main` with the test results and `Closes #N` using the GitHub issue number. Ask a teammate to review. Keep your branch after merge. Before the next task, run `git fetch origin` and `git merge origin/main` on your branch.
+Run `git fetch origin` and merge `origin/main` into your track to pick up the contract. Open task PRs into your track branch with test results and `Refs #N`. Keep the branch after merging. Use `Closes #N` on the integration PR into `main` when the task is ready to land there.
 
 ## Task order
 
-Each track has five core tasks worth 18 estimated points. Control has one additional 2-point dashboard task. The number after **#** is the permanent GitHub issue number. **Needs** lists only required inputs from other tracks. A dash means you can proceed with your own work or test doubles. The [team diagram](docs/team.md) shows who works on each track. GitHub assignees are managed separately.
+The issue number after `#` is its permanent GitHub number. The native GitHub dependencies below apply to work that needs another track's output. Docker follow-ups extend the previously merged implementation.
+
+[1 · Prove each component](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) · [2 · Automate recovery](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) · [3 · Prepare both sites](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) · [4 · Test outages and failback](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) · [5 · Verify and submit](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5)
 
 <details>
-<summary><strong>Monitor</strong> · Monitor Ramses and switch client traffic</summary>
+<summary><strong>Mariam</strong> · Monitor · <code>monitor</code></summary>
 
-[Open Monitor issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues?q=is%3Aissue%20is%3Aopen%20label%3AMonitor%20sort%3Acreated-asc)
+| Order | Issue | Cross-track inputs |
+| --- | --- | --- |
+| 1/6 | [#1](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/1) Classify service and site health | — |
+| 2/6 | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5) Send one incident per failed service | — |
+| 3/6 | [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9) Route clients safely between the two guests | — |
+| 4/6 | [#15](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/15) Measure Docker recovery and compare batch windows | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) |
+| 5/6 | [#17](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/17) Publish the Ramses design and evidence report | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16), [#20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) |
+| 6/6 | [#21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) Build the Ramses Operations Dashboard | — |
 
-| Order | Task | Needs | Deliverable | Points |
-| --- | --- | --- | --- | ---: |
-| [1/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) | [#1 Distinguish a slow service from a Ramses outage](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/1) | — | Site and service decision table with tests | 3 |
-| [2/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) | [#5 Send one incident per affected service](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5) | — | Retry-safe incident delivery | 4 |
-| [3/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) | [#9 Route clients safely and switch back to Ramses](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9) | — | Stable client routing and controlled return | 5 |
-| [4/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) | [#15 Measure downtime and test a faster recovery setting](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/15) | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) | Recovery timing comparison and raw trials | 3 |
-| [5/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#17 Publish the Ramses design and test report](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/17) | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16), [#20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) | Design and testing report | 3 |
+Start the dashboard with fixtures while #12 and #27 are in progress.
 
 </details>
 
 <details>
-<summary><strong>Docker</strong> · Run Ramses and recover Voice in Docker</summary>
+<summary><strong>Farha</strong> · Docker · <code>docker</code></summary>
 
-[Open Docker issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues?q=is%3Aissue%20is%3Aopen%20label%3ADocker%20sort%3Acreated-asc)
-
-If task 4 is waiting, start [Docker 5/5 · #18](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/18) after task 3.
-
-| Order | Task | Needs | Deliverable | Points |
-| --- | --- | --- | --- | ---: |
-| [1/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) | [#2 Build the Voice and Internet HTTP stand-ins](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/2) | — | Reusable image and a manual smoke test | 4 |
-| [2/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) | [#6 Recover Voice from a local Docker image](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/6) | — | A health-gated Docker worker | 4 |
-| [3/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) | [#10 Run Ramses in Compose and control its containers](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/10) | — | Two controllable primaries and Docker controls | 4 |
-| [4/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) | [#13 Prove Voice failover and return to Ramses](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13) | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#8](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) | Voice outage and failback trace | 3 |
-| [5/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#18 Search, pull and verify Docker images before a drill](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/18) | — | Docker image management and usage guide | 3 |
+| Order | Issue | Cross-track inputs |
+| --- | --- | --- |
+| Completed | [#2](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/2) HTTP stand-ins · merged in PR #22 | — |
+| Completed | [#6](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/6) Voice worker · merged in PR #23 | — |
+| Completed | [#10](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/10) Primary Compose and menu · merged in PR #24 | — |
+| Completed | [#18](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/18) Image tools · merged in PR #25 | — |
+| Follow-up 1/2 | [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26) Extend the recovery worker to all four services | — |
+| Follow-up 2/2 | [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) Adapt Ramses Compose and demo images for the two-VM lab | — |
+| 4/5 | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13) Prove Voice failover and return across the two guests | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#11](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) |
 
 </details>
 
 <details>
-<summary><strong>QEMU</strong> · Recover Internet in a QEMU guest</summary>
+<summary><strong>Hassan</strong> · QEMU · <code>qemu</code></summary>
 
-[Open QEMU issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues?q=is%3Aissue%20is%3Aopen%20label%3AQEMU%20sort%3Acreated-asc)
-
-| Order | Task | Needs | Deliverable | Points |
-| --- | --- | --- | --- | ---: |
-| [1/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) | [#3 Boot the Internet backup from a clean QEMU disk](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) | — | Reproducible VM boot and host access | 5 |
-| [2/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) | [#7 Start and verify the Internet guest automatically](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/7) | — | A health-gated QEMU worker | 4 |
-| [3/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) | [#11 Configure the Internet VM from prompts or YAML](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11) | — | Validated VM configuration and controls | 3 |
-| [4/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) | [#14 Prove Internet failover and return to Ramses](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#8](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#10](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/10), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) | Internet outage and failback trace | 3 |
-| [5/5](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#19 Rehearse the drill and publish the operator manual](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/19) | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16), [#18](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/18) | Rehearsed user manual | 3 |
+| Order | Issue | Cross-track inputs |
+| --- | --- | --- |
+| 1/5 | [#3](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) Provision two independent Linux guests | — |
+| 2/5 | [#7](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/7) Connect Control to both guests | — |
+| 3/5 | [#11](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11) Run guest heartbeat agents and add VM controls | — |
+| 4/5 | [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) Prove Internet recovery across the two guests | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12), [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26), [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) |
+| 5/5 | [#19](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/19) Publish the two-guest operator runbook | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) |
 
 </details>
 
 <details>
-<summary><strong>Control</strong> · Prioritize outages and manage capacity</summary>
+<summary><strong>Abdelrahman</strong> · Control · <code>orchestrator</code></summary>
 
-[Open Control issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues?q=is%3Aissue%20is%3Aopen%20label%3AControl%20sort%3Acreated-asc)
+| Order | Issue | Cross-track inputs |
+| --- | --- | --- |
+| 1/5 | [#4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) Prioritize recovery within the backup budget | — |
+| 2/5 | [#8](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8) Dispatch all recoveries to the backup Docker worker | — |
+| 3/5 | [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) Change capacity and release backups after failback | — |
+| 4/5 | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) Run a complete Ramses VM outage with limited capacity | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) |
+| 5/5 | [#20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) Test worker faults and resource accounting | — |
 
-If task 4 is waiting, start [Control 5/6 · #20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) after task 3. [Control 6/6 · Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) can start with fixtures at any time.
-
-| Order | Task | Needs | Deliverable | Points |
-| --- | --- | --- | --- | ---: |
-| [1/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) | [#4 Prioritize Voice and Internet under a capacity limit](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) | — | Validated inventory and a priority queue | 4 |
-| [2/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) | [#8 Dispatch recovery and publish service state](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8) | — | Nonblocking dispatch and status API | 5 |
-| [3/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) | [#12 Change capacity and release backups after failback](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) | — | Live budget and safe reset | 3 |
-| [4/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) | [#16 Run a full Ramses outage with limited capacity](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) | Full-site outage and return timeline | 4 |
-| [5/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#20 Test worker faults and capacity accounting](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) | — | Fault handling regression suite | 2 |
-| [6/6](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5) | [#21 Build the Ramses Operations Dashboard](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) | — | Service routes, queue, capacity and incident timeline | 2 |
+Start #20 after #12 while #16 waits for the live drills.
 
 </details>
 
 ## Integration map
 
-[1 · Prove the components](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) → [2 · Automate](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) → [3 · Prepare the sites](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) → [4 · Test outages](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) → [5 · Verify and submit](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5)
-
 ```mermaid
----
-config:
-  htmlLabels: false
-  flowchart:
-    htmlLabels: false
-    nodeSpacing: 36
-    rankSpacing: 40
-    subGraphTitleMargin:
-      bottom: 10
----
-flowchart TD
-    subgraph tracks["Start in parallel"]
-        D["Control<br/>#4 Queue<br/>#8 Dispatch<br/>#12 Reset"]
-        A["Monitor<br/>#1 Probes<br/>#5 Alerts<br/>#9 Gateway"]
-        B["Docker<br/>#2 Image<br/>#6 Worker<br/>#10 Ramses"]
-        C["QEMU<br/>#3 Guest<br/>#7 Worker<br/>#11 Controls"]
-    end
-    D --> S["Shared lab<br/>Monitor<br/>Control<br/>Ramses"]
-    A --> S
-    B --> S
-    S --> V["#13 · Voice<br/>Docker<br/>Failover<br/>and return"]
-    S --> I["#14 · Internet<br/>QEMU<br/>Failover<br/>and return"]
-    C --> I
-    V --> J(["Both drills<br/>passed"])
-    I --> J
-    J --> T["#15 · Timing"]
-    J --> R["#16 Full site<br/>outage"]
-    F["#20 Fault tests<br/>After #12"]
-    L["#18 Images<br/>After #10"]
-    F --> P["#17 · Report"]
-    T --> P
-    R --> P
-    R --> U["#19 · Manual"]
-    L --> U
-    classDef shared fill:#fff3db,stroke:#bd7616,color:#693707
-    classDef drill fill:#dff6ee,stroke:#2c8874,color:#104d42
-    classDef submit fill:#eaf1ff,stroke:#4776bc,color:#142f56
-    classDef track fill:#f0f3f9,stroke:#75839c,color:#233d5e
-    style tracks fill:transparent,stroke:#b8c6db
-    class D,A,B,C,F,T,R,L track
-    class S,J shared
-    class V,I drill
-    class P,U submit
+flowchart LR
+    M["Monitor #1, #5, #9"] --> V["Voice drill #13"]
+    M --> I["Internet drill #14"]
+    D["Docker #26, #27"] --> V & I
+    Q["QEMU #3, #7, #11"] --> V & I
+    C["Control #4, #8, #12"] --> V & I
+    C --> T["Fault tests #20"]
+    V & I --> F["Full VM outage #16"]
+    V & I --> L["Timing #15"]
+    F & L & T --> R["Report #17"]
+    F --> O["Operator runbook #19"]
+    U["Dashboard #21 with fixtures"] -.->|Budget and service status| C
+    U -.->|Stop a Ramses primary| D
+    U -.->|Routes and alerts| M
 ```
-
-**#13 and #14 can run in parallel.** Voice can start before QEMU is ready. Internet needs the Ramses services from #10, independently of the Voice test result. Use separate lab machines or take turns on one host.
-
-Both drills must pass before #15 and #16. The arrows include the order of work within each track. [Task order](#task-order) lists the exact dependencies on teammates. [Follow the rehearsal](docs/operations.md#rehearsal) · [All issues](https://github.com/Abdelrhman-Ameen/PLAN-B/issues)

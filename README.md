@@ -65,6 +65,7 @@ sequenceDiagram
     participant C as Controller
     participant W as Backup Docker Worker
     participant G as Gateway
+    participant B as Backup HTTP Service
     O->>R: Stop the VM
     M->>R: Probe heartbeat and each primary
     M->>C: Send one incident per failed service
@@ -72,7 +73,7 @@ sequenceDiagram
     C->>W: Recover Voice
     W-->>C: Ready after health and identity checks
     G->>C: Read matching incident and backup URL
-    G->>W: Probe the backup service endpoint
+    G->>B: Probe health and identity
     Note over G: Switch Voice after verification
     O->>C: Raise the backup budget
     C->>W: Start queued backups as capacity allows
@@ -86,7 +87,7 @@ sequenceDiagram
     Note over C: Free the reservation
 ```
 
-[Editable PlantUML source](docs/sequence.puml) · [Detection and failback rules](docs/operations.md#detect)
+[Full-size sequence](docs/sequence.png) · [Editable PlantUML source](docs/sequence.puml) · [Detection and failback rules](docs/operations.md#detect)
 
 ## Dashboard data flow
 
@@ -94,12 +95,13 @@ sequenceDiagram
 sequenceDiagram
     participant D as Operations Dashboard
     participant B as PLAN B backend
-    D->>B: Request a confirmed stop of one Ramses container
+    D->>B: Confirmed stop request for a Ramses primary
+    B-->>D: Stop result
     D->>B: Read status
     B-->>D: JSON services, routes, budget and alerts
 ```
 
-[Dashboard task #21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21)
+[Editable dashboard diagram](docs/dashboard.drawio) · [Dashboard task #21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21)
 
 ## Start here
 
@@ -120,23 +122,25 @@ python -m pip install pytest pyyaml requests fastapi uvicorn httpx
 | Hassan | `qemu` | [#3](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) Linux guests |
 | Abdelrahman | `orchestrator` | [#4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) Scheduler |
 
-Fetch `main` into your track to pick up the contract. Open task PRs into your track branch with test results and `Refs #N`. Keep the branch after merging. Use `Closes #N` on the integration PR into `main` when the task is ready to land there.
+Run `git fetch origin` and merge `origin/main` into your track to pick up the contract. Open task PRs into your track branch with test results and `Refs #N`. Keep the branch after merging. Use `Closes #N` on the integration PR into `main` when the task is ready to land there.
 
 ## Task order
 
 The issue number after `#` is its permanent GitHub number. The native GitHub dependencies below apply to work that needs another track's output. Docker follow-ups extend the previously merged implementation.
+
+[1 · Prove each component](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/1) · [2 · Automate recovery](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/2) · [3 · Prepare both sites](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/3) · [4 · Test outages and failback](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/4) · [5 · Verify and submit](https://github.com/Abdelrhman-Ameen/PLAN-B/milestone/5)
 
 <details>
 <summary><strong>Mariam</strong> · Monitor · <code>monitor</code></summary>
 
 | Order | Issue | Cross-track inputs |
 | --- | --- | --- |
-| Four primary health URLs and the two guest heartbeat URLs from the operations guide. | [#1](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/1) Classify service and site health | — |
-| Your probes from #1 and a fake controller implementing the shared API. | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5) Send one incident per failed service | — |
-| Your monitor and fake primary, backup and controller endpoints. Use the configured host-forwarded URLs. | [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9) Route clients safely between the two guests | — |
-| Successful Voice and Internet drills in #13 and #14 and gateway timestamps. | [#15](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/15) Measure Docker recovery and compare batch windows | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) |
-| Timing evidence from #15, full outage from #16, and controller fault checks from #20. | [#17](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/17) Publish the Ramses design and evidence report | [#15](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/15), [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16), [#20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) |
-| Fake backend initially; live contract from #12 and the fault adapter from #27. | [#21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) Build the Ramses Operations Dashboard | — |
+| 1/6 | [#1](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/1) Classify service and site health | — |
+| 2/6 | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5) Send one incident per failed service | — |
+| 3/6 | [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9) Route clients safely between the two guests | — |
+| 4/6 | [#15](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/15) Measure Docker recovery and compare batch windows | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) |
+| 5/6 | [#17](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/17) Publish the Ramses design and evidence report | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16), [#20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) |
+| 6/6 | [#21](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/21) Build the Ramses Operations Dashboard | — |
 
 Start the dashboard with fixtures while #12 and #27 are in progress.
 
@@ -151,9 +155,9 @@ Start the dashboard with fixtures while #12 and #27 are in progress.
 | Completed | [#6](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/6) Voice worker · merged in PR #23 | — |
 | Completed | [#10](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/10) Primary Compose and menu · merged in PR #24 | — |
 | Completed | [#18](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/18) Image tools · merged in PR #25 | — |
-| Existing worker on docker, the shared inventory and fake CLI and HTTP fixtures. | [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26) Extend the recovery worker to all four services | — |
-| Existing image, menu and Compose stack on docker, and the shared port map. Use a local Compose project until guests are ready. | [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) Adapt Ramses Compose and demo images for the two-VM lab | — |
-| Configured guest networking and heartbeat, controller and gateway, and the updated Docker worker and Compose deployment. | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13) Prove Voice failover and return across the two guests | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#11](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12), [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26), [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) |
+| Follow-up 1/2 | [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26) Extend the recovery worker to all four services | — |
+| Follow-up 2/2 | [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) Adapt Ramses Compose and demo images for the two-VM lab | — |
+| 4/5 | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13) Prove Voice failover and return across the two guests | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#11](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) |
 
 </details>
 
@@ -162,11 +166,11 @@ Start the dashboard with fixtures while #12 and #27 are in progress.
 
 | Order | Issue | Cross-track inputs |
 | --- | --- | --- |
-| A Linux lab host, QEMU and a prepared Linux image. | [#3](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) Provision two independent Linux guests | — |
-| Two guests from #3 and local fixture listeners using the shared port table. | [#7](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/7) Connect Control to both guests | — |
-| Guests and network from #3 and #7. | [#11](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11) Run guest heartbeat agents and add VM controls | — |
-| Guest controls, controller and gateway, and the updated Docker worker and Compose deployment. | [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) Prove Internet recovery across the two guests | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#11](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12), [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26), [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) |
-| Provisioning and port map, the full outage trace #16 and the image preparation guide #18. | [#19](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/19) Publish the two-guest operator runbook | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) |
+| 1/5 | [#3](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/3) Provision two independent Linux guests | — |
+| 2/5 | [#7](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/7) Connect Control to both guests | — |
+| 3/5 | [#11](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/11) Run guest heartbeat agents and add VM controls | — |
+| 4/5 | [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) Prove Internet recovery across the two guests | [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5), [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9), [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12), [#26](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/26), [#27](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/27) |
+| 5/5 | [#19](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/19) Publish the two-guest operator runbook | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) |
 
 </details>
 
@@ -175,11 +179,11 @@ Start the dashboard with fixtures while #12 and #27 are in progress.
 
 | Order | Issue | Cross-track inputs |
 | --- | --- | --- |
-| Shared services.yaml, Python, PyYAML and a controllable clock. | [#4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) Prioritize recovery within the backup budget | — |
-| Scheduler #4 and a fake Docker worker at the configured host endpoint. | [#8](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8) Dispatch all recoveries to the backup Docker worker | — |
-| Controller #8 and fake worker/gateway fixtures. | [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) Change capacity and release backups after failback | — |
-| Working Voice and Internet integration traces #13 and #14. | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) Run a complete Ramses VM outage with limited capacity | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) |
-| Controller #12, fake gateway, fake worker and fake clock. | [#20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) Test worker faults and resource accounting | — |
+| 1/5 | [#4](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/4) Prioritize recovery within the backup budget | — |
+| 2/5 | [#8](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/8) Dispatch all recoveries to the backup Docker worker | — |
+| 3/5 | [#12](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/12) Change capacity and release backups after failback | — |
+| 4/5 | [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) Run a complete Ramses VM outage with limited capacity | [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13), [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14) |
+| 5/5 | [#20](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/20) Test worker faults and resource accounting | — |
 
 Start #20 after #12 while #16 waits for the live drills.
 
@@ -199,6 +203,7 @@ flowchart LR
     V & I --> L["Timing #15"]
     F & L & T --> R["Report #17"]
     F --> O["Operator runbook #19"]
-    U["Dashboard #21 with fixtures"] -.->|Live status and stop| C
-    U -.-> D
+    U["Dashboard #21 with fixtures"] -.->|Budget and service status| C
+    U -.->|Stop a Ramses primary| D
+    U -.->|Routes and alerts| M
 ```

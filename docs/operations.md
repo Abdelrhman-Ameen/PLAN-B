@@ -66,6 +66,7 @@ Host port mapping and API
 | 9001–9004 / 9101–9104 | Ramses / Backup containers | `GET /health` and `GET /` return 200 with `service_id` and `role` of `primary` or `backup` |
 | 8103 | Ramses fault adapter | `POST /lab/stop/{service_id}` stops an allowlisted lab primary and returns 204 after confirmed stop. The operator confirms in the dashboard before sending the request. |
 | 8101 | Backup Docker Worker | `POST /recover` returns a worker result. `POST /release` returns 204 after confirmed release. |
+| 8001 | Host Monitor | `GET /alerts` returns active monitoring alerts for the dashboard. Each alert includes `code`, `site_id`, `service_id` (null for site alerts) and `observed_at`. |
 | 8080 | Host Gateway | `GET /app/{service_id}` forwards the request. `POST /rearm/{service_id}` approves an eligible return. `GET /routes/{service_id}` returns both IDs, role and verified status. |
 | 8000 | Host Controller | `POST /incidents` accepts an ID pair with 202. `GET /services/{service_id}` returns the IDs, status, backup URL and error. `GET /budget` and `PUT /budget` read or change totals. `POST /reset/{service_id}` accepts the matching ID pair. |
 

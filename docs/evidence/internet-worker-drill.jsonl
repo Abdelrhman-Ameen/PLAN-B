@@ -1,0 +1,9 @@
+{"at": "2026-12-25T19:08:52.734+00:00", "elapsed_s": 2.642, "event": "ready", "incident_id": "0dc72149-cff1-48c8-8537-97d568b42ab5", "service_id": "internet"}
+{"at": "2026-12-25T19:08:56.674+00:00", "elapsed_s": 6.582, "event": "primary_stopped"}
+{"at": "2026-12-25T19:09:05.264+00:00", "elapsed_s": 15.172, "event": "worker_result", "http": 200, "seconds": 8.589, "result": {"incident_id": "0dc72149-cff1-48c8-8537-97d568b42ab5", "status": "ready", "backup_url": "http://127.0.0.1:9102"}}
+{"at": "2026-12-25T19:09:07.605+00:00", "elapsed_s": 17.513, "event": "backup_serving", "containers": ["planb-internet-backup 07142be9f3eb"]}
+{"at": "2026-12-25T19:09:08.432+00:00", "elapsed_s": 18.339, "event": "retry_reused_backup"}
+{"at": "2026-12-25T19:09:26.922+00:00", "elapsed_s": 36.83, "event": "primary_restored", "healthy_checks": 5}
+{"at": "2026-12-25T19:09:30.374+00:00", "elapsed_s": 40.282, "event": "backup_released"}
+{"at": "2026-12-25T19:09:30.374+00:00", "elapsed_s": 40.282, "event": "other_services", "checks": 105, "misses": 0}
+{"at": "2026-12-25T19:09:30.490+00:00", "elapsed_s": 40.398, "event": "passed"}

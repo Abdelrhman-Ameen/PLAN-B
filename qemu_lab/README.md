@@ -70,6 +70,8 @@ python -m qemu_lab.lab status ramses
 python -m qemu_lab.lab ssh ramses sudo systemctl start docker.service
 ```
 
+To deploy the containers and worker and run the Internet drill, see [Internet recovery](../docs/internet-recovery.md).
+
 ## Networking
 
 Each guest has its own private QEMU network. Control reaches a guest only through these forwards, which listen on `127.0.0.1`. Host and guest port numbers are the same, except for SSH.
@@ -118,7 +120,7 @@ Disks, the generated SSH key and logs stay in `.lab/`, which Git ignores. Guests
 ## Tests
 
 ```sh
-python -m pytest -q tests/test_qemu_lab.py
+python -m pytest -q tests/test_qemu_lab.py tests/test_qemu_network_smoke.py tests/test_qemu_internet_drill.py
 ```
 
 These need no VM.

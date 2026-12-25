@@ -40,6 +40,33 @@ Every command names its guests, so either one can be stopped and started alone. 
 
 Ports are on host loopback only. Any local user on the host can reach the QEMU control ports, so use a machine you trust. Sizes and ports are in [guests.yaml](guests.yaml). On a small host, override the size for one run with `start ramses --vcpus 2 --ram-mib 1024`. The recovery budget in the [operations guide](../docs/operations.md#recover-and-return) assumes the full backup size.
 
+## Networking
+
+Each guest has its own private QEMU network. Control reaches a guest only through these forwards, which listen on `127.0.0.1`. Host and guest port numbers are the same, except for SSH.
+
+| Host port | Guest | Service |
+| ---: | --- | --- |
+| 9000 | `ramses` | Linux heartbeat |
+| 9001, 9002, 9003, 9004 | `ramses` | Voice, Internet, SMS and USSD primaries |
+| 8103 | `ramses` | Fault adapter |
+| 9100 | `backup` | Linux heartbeat |
+| 9101, 9102, 9103, 9104 | `backup` | Voice, Internet, SMS and USSD backups |
+| 8101 | `backup` | Docker Worker |
+| 2201, 2202 | `ramses`, `backup` | SSH |
+
+Inside a guest, services must listen on that guest's address: set `RAMSES_GUEST_IP=192.168.51.10` for the primaries and fault adapter, and `PLANB_GUEST_IP=192.168.52.10` for the worker. A service listening only on the guest's `127.0.0.1` is not reachable from the host. The guests cannot reach each other's private addresses. A guest can reach programs on the host's loopback through its gateway (192.168.51.2 or 192.168.52.2), so do not run anything sensitive there during the lab.
+
+QEMU accepts connections on a forwarded port even when nothing in the guest is listening. Judge health by the HTTP reply, never by a TCP connection.
+
+With both guests running and their services stopped, check every forward with temporary listeners:
+
+```sh
+python -m qemu_lab.network_smoke
+python -m qemu_lab.network_smoke --stop-ramses
+```
+
+The second form also stops the Ramses guest and checks that only its ports disappear. Start it again afterwards.
+
 ## Settings
 
 | Variable | Use |
@@ -54,7 +81,8 @@ Disks, the generated SSH key and logs stay in `.lab/`, which Git ignores. Guests
 
 - **A guest does not start:** the error includes QEMU's message, also saved in `.lab/<guest>/qemu.log`.
 - **`wait` times out:** read `.lab/<guest>/serial.log` for the boot output.
-- **Ports in use:** the error lists them. Stop the program using them, or change `guests.yaml`.
+- **Ports in use:** the error lists them. Find the program with `ss -ltnp` on Linux or `netstat -ano` on Windows and stop it. The local Compose fixture uses 9000–9004, so run `docker compose --profile local down` first.
+- **Connection accepted, then closed or reset:** the guest is up, but nothing is listening on its address at that port.
 
 ## Tests
 

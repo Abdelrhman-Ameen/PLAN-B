@@ -1,6 +1,8 @@
 import json
+import re
 import socket
 import threading
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -163,3 +165,21 @@ def test_unknown_guest_is_rejected():
 def test_ssh_options_need_no_quoting():
     options = [part for part in lab.ssh_command("ramses") if "=" in part]
     assert not any(character in option for option in options for character in ' "')
+
+
+def test_forwards_match_the_shared_contract():
+    text = (Path(lab.ROOT) / "docs/operations.md").read_text(encoding="utf-8")
+    contract = yaml.safe_load(re.search(r"```yaml\n(.*?)```", text, re.S).group(1))
+    services = contract["services"].values()
+    port_of = lambda url: int(url.rsplit(":", 1)[1])
+    assert sorted(lab.GUESTS["ramses"]["forwards"]) == sorted([
+        contract["heartbeat_ports"]["ramses"], port_of(contract["primary_fault_url"]),
+        *(service["primary_port"] for service in services)])
+    assert sorted(lab.GUESTS["backup"]["forwards"]) == sorted([
+        contract["heartbeat_ports"]["backup"], port_of(contract["worker_url"]),
+        *(service["backup_port"] for service in services)])
+
+
+def test_control_ports_stay_free_for_the_host():
+    used = {port for name in lab.GUESTS for port in lab.port_forwards(name)}
+    assert not used & {8000, 8001, 8080}

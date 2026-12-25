@@ -1,0 +1,17 @@
+[Unit]
+Description=PLAN B guest heartbeat
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/planb/heartbeat.env
+ExecStart=/usr/bin/python3 /opt/planb/heartbeat.py
+Restart=always
+RestartSec=1
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -29,7 +29,7 @@ The fault adapter and worker start at boot. The primaries do not, because Compos
 7. Release returns 204 twice, the container is gone, and the primary still answers.
 8. Voice, SMS and USSD answer from their primaries throughout.
 
-If a step fails, the drill releases its own backup and restarts the primary. Each run writes a trace to `.lab/drills/`.
+If a step fails, the drill restores the primary and independently retries release of its own incident up to three times if recovery was requested. Cleanup requires an HTTP 204 response and confirmation that the Internet backup is gone. If either action cannot be verified, the trace reports incomplete cleanup and the drill fails with both the original error and the cleanup errors. Each run writes a trace to `.lab/drills/`.
 
 ## Results
 

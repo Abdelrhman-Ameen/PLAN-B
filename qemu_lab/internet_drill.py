@@ -81,6 +81,35 @@ def backup_containers():
         "backup", "docker ps --all --filter label=planb.worker=docker --format '{{.Names}} {{.ID}}'", 30).splitlines())
 
 
+def cleanup_failed_drill(incident, recovery_requested):
+    """Restore the primary and independently confirm release of the drill backup."""
+    errors = []
+    try:
+        deploy.start_primaries(SERVICE)
+    except Exception as exc:
+        errors.append(f"primary restoration failed: {exc}")
+
+    if recovery_requested:
+        release_error = None
+        for attempt in range(3):
+            if attempt:
+                time.sleep(1)
+            try:
+                status, _ = request(f"{WORKER_URL}/release", incident, "POST", timeout=30)
+                require(status == 204, f"release returned {status if status is not None else 'no response'}")
+                require(not any(
+                    entry.split()[0] == f"planb-{SERVICE}-backup" for entry in backup_containers()
+                ), "the Internet backup still exists")
+            except Exception as exc:
+                release_error = str(exc)
+            else:
+                release_error = None
+                break
+        if release_error is not None:
+            errors.append(f"backup release not confirmed after three attempts: {release_error}")
+    return errors
+
+
 def drill(trace, healthy_checks=5, interval=2):
     incident = {"incident_id": str(uuid.uuid4()), "service_id": SERVICE}
     for service in PRIMARY:
@@ -89,6 +118,7 @@ def drill(trace, healthy_checks=5, interval=2):
         require(lab.heartbeat(name), f"The heartbeat on {name} does not answer.")
     require(not backup_containers(), "A backup container already exists. Release it first.")
     trace.add("ready", **incident)
+    recovery_requested = False
     try:
         with Watch() as others:
             status, _ = request(f"{FAULT_URL}/lab/stop/{SERVICE}", method="POST", timeout=30)
@@ -97,6 +127,7 @@ def drill(trace, healthy_checks=5, interval=2):
             require(not serves(SERVICE, "primary"), "The Internet primary still answers.")
 
             started = time.monotonic()
+            recovery_requested = True
             status, result = request(f"{WORKER_URL}/recover", incident, "POST", timeout=60)
             took = round(time.monotonic() - started, 3)
             expected = {"incident_id": incident["incident_id"], "status": "ready",
@@ -135,10 +166,12 @@ def drill(trace, healthy_checks=5, interval=2):
         down = [service for service in OTHERS if not serves(service, "primary")]
         require(not down, f"Other services are down after the drill: {down}")
     except BaseException as exc:
+        cleanup_errors = cleanup_failed_drill(incident, recovery_requested)
         trace.add("failed", error=str(exc) or type(exc).__name__)
-        # Leave the lab as it was found. Only this incident's backup can match.
-        request(f"{WORKER_URL}/release", incident, "POST", timeout=30)
-        deploy.start_primaries(SERVICE)
+        if cleanup_errors:
+            trace.add("cleanup_incomplete", errors=cleanup_errors)
+            raise DrillError(f"{exc}; cleanup incomplete: {'; '.join(cleanup_errors)}") from exc
+        trace.add("cleanup_complete", backup_release_checked=recovery_requested)
         raise
     trace.add("passed")
 

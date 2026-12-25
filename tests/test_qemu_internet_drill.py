@@ -16,9 +16,14 @@ class FakeLab:
         self.calls = []
         self.recover_status = "ready"
         self.stop_also = None
+        self.backup_probe_fails = False
+        self.release_replies = []
+        self.release_keeps_container = False
 
     def serves(self, service, role):
-        return service in self.primaries if role == "primary" else bool(self.backup) and service == "internet"
+        if role == "primary":
+            return service in self.primaries
+        return bool(self.backup) and service == "internet" and not self.backup_probe_fails
 
     def request(self, url, body=None, method="GET", timeout=1):
         action = url.rsplit(":", 1)[1].split("/", 1)[1]
@@ -33,8 +38,11 @@ class FakeLab:
             return 200, {"incident_id": body["incident_id"], "status": "ready",
                          "backup_url": f"http://127.0.0.1:{BACKUP['internet']}"}
         if action == "release":
-            self.backup = None
-            return 204, None
+            assert not self.backup or self.backup == body["incident_id"]
+            status = self.release_replies.pop(0) if self.release_replies else 204
+            if status == 204 and not self.release_keeps_container:
+                self.backup = None
+            return status, None
         raise AssertionError(url)
 
     def containers(self):
@@ -72,9 +80,46 @@ def test_failed_recovery_restores_the_lab(fake, tmp_path):
     fake.recover_status = "failed"
     with pytest.raises(drill.DrillError, match="expected backup"):
         run(tmp_path)
-    assert run.events[-1] == "failed"
+    assert run.events[-2:] == ["failed", "cleanup_complete"]
     assert fake.primaries == set(PRIMARY) and fake.backup is None
     assert fake.calls[-1] == "release"
+
+
+def test_failure_after_backup_starts_retries_release_and_confirms_removal(fake, tmp_path, monkeypatch):
+    fake.backup_probe_fails = True
+    fake.release_replies = [503, None, 204]
+    monkeypatch.setattr(drill.time, "sleep", lambda _: None)
+    with pytest.raises(drill.DrillError, match="did not return the Internet backup identity"):
+        run(tmp_path)
+    assert fake.calls.count("release") == 3
+    assert fake.backup is None
+    assert fake.primaries == set(PRIMARY)
+    assert run.events[-2:] == ["failed", "cleanup_complete"]
+
+
+def test_cleanup_reports_container_remaining_after_release_ack(fake, tmp_path, monkeypatch):
+    fake.backup_probe_fails = True
+    fake.release_keeps_container = True
+    monkeypatch.setattr(drill.time, "sleep", lambda _: None)
+    with pytest.raises(drill.DrillError, match="cleanup incomplete:.*backup still exists"):
+        run(tmp_path)
+    assert fake.calls.count("release") == 3
+    assert fake.backup
+    assert fake.primaries == set(PRIMARY)
+    assert run.events[-2:] == ["failed", "cleanup_incomplete"]
+
+
+def test_primary_restore_failure_still_releases_backup(fake, tmp_path, monkeypatch):
+    fake.backup_probe_fails = True
+
+    def fail_restore(*services):
+        raise lab.LabError("restore unavailable")
+
+    monkeypatch.setattr(deploy, "start_primaries", fail_restore)
+    with pytest.raises(drill.DrillError, match="cleanup incomplete: primary restoration failed"):
+        run(tmp_path)
+    assert fake.calls.count("release") == 1
+    assert fake.backup is None
 
 
 def test_outage_of_another_service_fails_the_drill(fake, tmp_path):

@@ -14,6 +14,8 @@ from docker_worker.runtime import DockerError, DockerRuntime, Service
 
 
 DEFAULT_INVENTORY = Path(__file__).with_name("services.yaml")
+WORKER_PORT = 8101
+BACKUP_HEARTBEAT_PORT = 9100
 
 
 class Incident(BaseModel):
@@ -43,6 +45,8 @@ def load_services(path, guest_ip="127.0.0.1"):
             for port in (service.backup_port, service.published_port)
         ):
             raise ValueError(f"Invalid backup or guest port for {service_id}")
+        if {service.backup_port, service.published_port} & {WORKER_PORT, BACKUP_HEARTBEAT_PORT}:
+            raise ValueError(f"Backup or guest port is reserved for the worker or heartbeat: {service_id}")
         if any(type(limit) is not int or limit <= 0 for limit in (service.cpu, service.ram_mib)):
             raise ValueError(f"Invalid resource limits for {service_id}")
         services[service_id] = service
@@ -97,4 +101,4 @@ app = create_app(
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host=GUEST_IP, port=8101)
+    uvicorn.run(app, host=GUEST_IP, port=WORKER_PORT)

@@ -245,3 +245,16 @@ def test_inventory_rejects_duplicate_ports(tmp_path, replacement):
     inventory.write_text(DEFAULT_INVENTORY.read_text().replace("backup_port: 9102", replacement))
     with pytest.raises(ValueError, match="distinct host and guest ports"):
         load_services(inventory)
+
+
+@pytest.mark.parametrize("replacement", [
+    "backup_port: 8101",
+    "backup_port: 9100",
+    "backup_port: 9102, guest_port: 8101",
+    "backup_port: 9102, guest_port: 9100",
+])
+def test_inventory_rejects_reserved_ports(tmp_path, replacement):
+    inventory = tmp_path / "services.yaml"
+    inventory.write_text(DEFAULT_INVENTORY.read_text().replace("backup_port: 9102", replacement))
+    with pytest.raises(ValueError, match="reserved.*internet"):
+        load_services(inventory)

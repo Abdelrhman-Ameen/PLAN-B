@@ -86,4 +86,4 @@ def test_list_and_cleanup_keep_compose_scope(menu):
     assert commands == [("image", "ls"), ("container", "ls")]
     answer("y")
     manage.clean_ramses()
-    assert commands[-1] == (*manage.COMPOSE, "down")
+    assert commands[-1] == (*manage.COMPOSE, "--profile", "local", "down")

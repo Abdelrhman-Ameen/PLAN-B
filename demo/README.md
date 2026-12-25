@@ -24,4 +24,4 @@ docker stop planb-voice-demo
 
 In Windows PowerShell, use `curl.exe` for the HTTP commands. Both requests should return HTTP 200 and JSON with `service_id` set to `voice` and `role` set to `backup`. Docker removes this container when it stops and keeps the image cached.
 
-To run a primary, use `ROLE=primary` and publish a separate loopback port. Set `SERVICE_ID` to `voice`, `internet`, or `heartbeat`. Set `DEMO_MODE=slow` to delay the two endpoints by 700 ms or `DEMO_MODE=unavailable` to return HTTP 503. The default `DEMO_MODE=normal` serves both endpoints without a simulated delay.
+To run a primary, use `ROLE=primary` and publish a separate loopback port. Set `SERVICE_ID` to `voice`, `internet`, `sms`, `ussd`, or `heartbeat`. Set `DEMO_MODE=slow` to delay the two endpoints by 700 ms or `DEMO_MODE=unavailable` to return HTTP 503. The default `DEMO_MODE=normal` serves both endpoints without a simulated delay.

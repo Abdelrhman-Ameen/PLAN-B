@@ -7,7 +7,7 @@ from typing import Literal
 
 import httpx
 
-from orchestrator.scheduler import Incident, Inventory, Scheduler
+from orchestrator.scheduler import Capacity, Incident, Inventory, Scheduler
 
 
 WORKER_TIMEOUT = 60.0
@@ -59,6 +59,7 @@ class Dispatcher:
         }
         self._services = {name: ServiceStatus(name) for name in inventory.services}
         self._incidents: dict[str, str] = {}
+        self._completed_resets: set[Incident] = set()
         self._jobs: set[asyncio.Task[None]] = set()
 
     def service_status(self, service_id: str) -> ServiceStatus:
@@ -85,19 +86,40 @@ class Dispatcher:
     async def run(self) -> None:
         try:
             while True:
-                for incident in self.scheduler.admit():
-                    state = self.service_status(incident.service_id)
-                    state.status = "starting"
-                    state.started_at = utcnow()
-                    job = asyncio.create_task(self._recover(incident, state))
-                    self._jobs.add(job)
-                    job.add_done_callback(self._jobs.discard)
+                self._start(self.scheduler.admit())
                 await asyncio.sleep(POLL_INTERVAL)
         finally:
             jobs = tuple(self._jobs)
             for job in jobs:
                 job.cancel()
             await asyncio.gather(*jobs, return_exceptions=True)
+
+    def _start(self, admissions: tuple[Incident, ...]) -> None:
+        for incident in admissions:
+            state = self.service_status(incident.service_id)
+            state.status = "starting"
+            state.started_at = utcnow()
+            job = asyncio.create_task(self._recover(incident, state))
+            self._jobs.add(job)
+            job.add_done_callback(self._jobs.discard)
+
+    def set_budget(self, budget: Capacity) -> None:
+        self._start(self.scheduler.set_budget(budget))
+
+    def was_reset(self, incident: Incident) -> bool:
+        return incident in self._completed_resets
+
+    def finish_reset(self, incident: Incident) -> None:
+        state = self.service_status(incident.service_id)
+        if state.status == "queued":
+            removed = self.scheduler.cancel(incident)
+        else:
+            removed = self.scheduler.release(incident)
+        if not removed:
+            raise RuntimeError("The reset incident is not pending or reserved.")
+        self._completed_resets.add(incident)
+        self._services[incident.service_id] = ServiceStatus(incident.service_id)
+        self._start(self.scheduler.admit())
 
     async def _recover(self, incident: Incident, state: ServiceStatus) -> None:
         try:

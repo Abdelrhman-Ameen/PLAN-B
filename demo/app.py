@@ -12,7 +12,7 @@ def setting(name, default, choices):
     return value
 
 
-SERVICE_ID = setting("SERVICE_ID", "voice", ("voice", "internet", "heartbeat"))
+SERVICE_ID = setting("SERVICE_ID", "voice", ("voice", "internet", "sms", "ussd", "heartbeat"))
 ROLE = setting("ROLE", "primary", ("primary", "backup"))
 MODE = setting("DEMO_MODE", "normal", ("normal", "slow", "unavailable"))
 

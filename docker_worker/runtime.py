@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import time
 from dataclasses import dataclass
@@ -22,16 +23,27 @@ class Service:
     cpu: int
     ram_mib: int
     backup_port: int
+    guest_ip: str = "127.0.0.1"
+    guest_port: int | None = None
 
     @property
     def backup_url(self):
         return f"http://127.0.0.1:{self.backup_port}"
 
+    @property
+    def published_port(self):
+        return self.backup_port if self.guest_port is None else self.guest_port
+
+    @property
+    def probe_url(self):
+        return f"http://{self.guest_ip}:{self.published_port}"
+
 
 def docker_cli(args, timeout):
+    endpoint = "npipe:////./pipe/docker_engine" if os.name == "nt" else "unix:///var/run/docker.sock"
     try:
         return subprocess.run(
-            ["docker", *args], capture_output=True, text=True, timeout=timeout, check=False
+            ["docker", "--host", endpoint, *args], capture_output=True, text=True, timeout=timeout, check=False
         )
     except subprocess.TimeoutExpired as exc:
         raise DockerError(f"Docker timed out during {' '.join(args[:2])}") from exc
@@ -83,10 +95,10 @@ class DockerRuntime:
             self.assert_owned(container, service_id, incident_id)
             if container["State"]["Running"]:
                 binding = container["NetworkSettings"]["Ports"].get("8080/tcp") or []
-                expected = {"HostIp": "127.0.0.1", "HostPort": str(service.backup_port)}
+                expected = {"HostIp": service.guest_ip, "HostPort": str(service.published_port)}
                 limits = container["HostConfig"]
                 if (
-                    expected not in binding
+                    binding != [expected]
                     or container["Config"]["Image"] != service.image
                     or limits.get("NanoCpus") != service.cpu * 1_000_000_000
                     or limits.get("Memory") != service.ram_mib * 1024 * 1024
@@ -110,7 +122,7 @@ class DockerRuntime:
                 "--label", f"{SERVICE_LABEL}={service_id}",
                 "--label", f"{INCIDENT_LABEL}={incident_id}",
                 "--cpus", str(service.cpu), "--memory", f"{service.ram_mib}m",
-                "--publish", f"127.0.0.1:{service.backup_port}:8080",
+                "--publish", f"{service.guest_ip}:{service.published_port}:8080",
                 "--env", f"SERVICE_ID={service_id}", "--env", "ROLE=backup", service.image,
                 deadline=deadline,
             )
@@ -128,12 +140,12 @@ class DockerRuntime:
         while time.monotonic() < deadline:
             try:
                 timeout = max(0.001, min(1, deadline - time.monotonic()))
-                health, _ = self.request(f"{service.backup_url}/health", timeout)
+                health, _ = self.request(f"{service.probe_url}/health", timeout)
                 remaining = deadline - time.monotonic()
                 if health != 200:
                     last_error = f"health endpoint returned HTTP {health}"
                 elif remaining > 0:
-                    status, body = self.request(f"{service.backup_url}/", min(1, remaining))
+                    status, body = self.request(f"{service.probe_url}/", min(1, remaining))
                     if status != 200:
                         last_error = f"identity endpoint returned HTTP {status}"
                     else:

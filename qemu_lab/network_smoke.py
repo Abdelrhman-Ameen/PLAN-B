@@ -7,6 +7,8 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from queue import Empty, Queue
+from threading import Thread
 
 from qemu_lab import lab
 
@@ -38,7 +40,7 @@ sys.stdin.read()
 class Fixture:
     """Listeners on all of one guest's service ports."""
 
-    def __init__(self, name):
+    def __init__(self, name, startup_timeout=20):
         guest = lab.GUESTS[name]
         code = base64.b64encode(FIXTURE.encode()).decode()
         ports = " ".join(map(str, guest["forwards"]))
@@ -52,17 +54,38 @@ class Fixture:
             cwd=lab.guest_dir(name), text=True,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        if self.process.stdout.readline().strip() != "ready":
-            _, error = self.process.communicate()
+        ready = Queue(maxsize=1)
+
+        def read_ready():
+            try:
+                ready.put(self.process.stdout.readline().strip())
+            except OSError:
+                ready.put("")
+
+        reader = Thread(target=read_ready, daemon=True)
+        reader.start()
+        try:
+            reply = ready.get(timeout=startup_timeout)
+        except Empty as exc:
+            self.process.kill()
+            self.process.wait()
+            reader.join(timeout=1)
+            if not reader.is_alive():
+                self.process.communicate()
+            raise lab.LabError(f"Test listeners on {name} did not become ready within {startup_timeout} seconds.") from exc
+        if reply != "ready":
+            error = self.close()
             raise lab.LabError(
                 f"Test listeners did not start on {name}. Stop the services using its ports first.\n{error.strip()}")
 
     def close(self):
         try:
-            self.process.communicate(timeout=15)
+            _, error = self.process.communicate(timeout=15)
+            return error
         except (subprocess.TimeoutExpired, OSError, ValueError):
             self.process.kill()
             self.process.wait()
+            return "SSH fixture did not close cleanly."
 
 
 def answer(port, address="127.0.0.1"):

@@ -44,8 +44,11 @@ class Fixture:
         ports = " ".join(map(str, guest["forwards"]))
         script = f"/tmp/planb-fixture-{name}.py"
         self.process = subprocess.Popen(
-            lab.ssh_command(name, f"echo {code} | base64 -d > {script} && "
-                                  f"exec python3 {script} {name} {guest['address']} {ports}"),
+            # The heartbeat owns one of the ports, so pause it while the listeners run.
+            lab.ssh_command(name, "sudo systemctl stop planb-heartbeat; "
+                                  f"echo {code} | base64 -d > {script} && "
+                                  f"python3 {script} {name} {guest['address']} {ports}; "
+                                  "sudo systemctl start planb-heartbeat"),
             cwd=lab.guest_dir(name), text=True,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )

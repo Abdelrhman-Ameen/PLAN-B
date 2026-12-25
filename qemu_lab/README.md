@@ -40,6 +40,36 @@ Every command names its guests, so either one can be stopped and started alone. 
 
 Ports are on host loopback only. Any local user on the host can reach the QEMU control ports, so use a machine you trust. Sizes and ports are in [guests.yaml](guests.yaml). On a small host, override the size for one run with `start ramses --vcpus 2 --ram-mib 1024`. The recovery budget in the [operations guide](../docs/operations.md#recover-and-return) assumes the full backup size.
 
+## Heartbeat
+
+Each guest runs a small HTTP agent directly under systemd, with no dependency on Docker. It starts at boot.
+
+```sh
+curl http://127.0.0.1:9000/health   # {"site_id": "ramses"}
+curl http://127.0.0.1:9100/health   # {"site_id": "backup"}
+```
+
+New guests get the agent on first boot. To add or update it on running guests, use `python -m qemu_lab.lab install-agent ramses backup`.
+
+## Outage drills
+
+```sh
+python -m qemu_lab.lab status ramses backup
+python -m qemu_lab.lab stop ramses --force
+python -m qemu_lab.lab start ramses
+python -m qemu_lab.lab wait ramses
+```
+
+`stop` shuts Linux down cleanly. `stop --force` cuts the power, which is the sudden site loss the drill needs. Both check the VM's name first and act only on the guests you list. A forced stop can lose data written in the last few seconds.
+
+To show that the heartbeat is independent of Docker, stop Docker inside Ramses. Stop its socket too, or the next Docker command starts it again.
+
+```sh
+python -m qemu_lab.lab ssh ramses sudo systemctl stop docker.socket docker.service
+python -m qemu_lab.lab status ramses
+python -m qemu_lab.lab ssh ramses sudo systemctl start docker.service
+```
+
 ## Networking
 
 Each guest has its own private QEMU network. Control reaches a guest only through these forwards, which listen on `127.0.0.1`. Host and guest port numbers are the same, except for SSH.
@@ -58,7 +88,7 @@ Inside a guest, services must listen on that guest's address: set `RAMSES_GUEST_
 
 QEMU accepts connections on a forwarded port even when nothing in the guest is listening. Judge health by the HTTP reply, never by a TCP connection.
 
-With both guests running and their services stopped, check every forward with temporary listeners:
+With both guests running and their containers, worker and fault adapter stopped, check every forward with temporary listeners. The test pauses the heartbeats and starts them again when it ends:
 
 ```sh
 python -m qemu_lab.network_smoke
@@ -82,6 +112,7 @@ Disks, the generated SSH key and logs stay in `.lab/`, which Git ignores. Guests
 - **A guest does not start:** the error includes QEMU's message, also saved in `.lab/<guest>/qemu.log`.
 - **`wait` times out:** read `.lab/<guest>/serial.log` for the boot output.
 - **Ports in use:** the error lists them. Find the program with `ss -ltnp` on Linux or `netstat -ano` on Windows and stop it. The local Compose fixture uses 9000–9004, so run `docker compose --profile local down` first.
+- **`heartbeat no answer` while the VM runs:** the guest may still be booting. Otherwise run `python -m qemu_lab.lab ssh ramses journalctl -u planb-heartbeat`.
 - **Connection accepted, then closed or reset:** the guest is up, but nothing is listening on its address at that port.
 
 ## Tests

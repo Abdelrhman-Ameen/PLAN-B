@@ -1,6 +1,8 @@
 """Provision and run the two PLAN B guests: python -m qemu_lab.lab --help"""
 import argparse
+import base64
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from qemu_lab.heartbeat import PORTS as HEARTBEAT_PORTS
 from qemu_lab.qmp import QMP, QMPError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +95,17 @@ def ssh_key():
     return key
 
 
+def agent_files(name):
+    """Heartbeat agent files by their path in the guest."""
+    here = Path(__file__).parent
+    return {
+        "/opt/planb/heartbeat.py": (here / "heartbeat.py").read_text(encoding="utf-8"),
+        "/etc/systemd/system/planb-heartbeat.service":
+            (here / "planb-heartbeat.service").read_text(encoding="utf-8"),
+        "/etc/planb/heartbeat.env": f"SITE_ID={name}\nHEARTBEAT_ADDRESS={GUESTS[name]['address']}\n",
+    }
+
+
 def user_data(name, public_key):
     data = {
         "hostname": f"planb-{name}",
@@ -105,7 +119,9 @@ def user_data(name, public_key):
         "ssh_pwauth": False,
         "package_update": True,
         "packages": PACKAGES,
+        "write_files": [{"path": path, "content": text} for path, text in agent_files(name).items()],
         "runcmd": [
+            ["systemctl", "enable", "--now", "planb-heartbeat.service"],
             ["usermod", "-aG", "docker", USER],
             ["systemctl", "enable", "--now", "docker.service"],
         ],
@@ -253,13 +269,13 @@ def start(name, vcpus=None, ram_mib=None):
     raise LabError(f"{name} did not start. {detail}")
 
 
-def stop(name, timeout=180):
-    """Ask the guest to shut down and wait until QEMU has exited."""
+def stop(name, timeout=180, force=False):
+    """Shut the guest down, or cut its power with force, and wait until QEMU has exited."""
     control = connect(name)
     if control is None:
         return False
     with control:
-        control.execute("system_powerdown")
+        control.execute("quit" if force else "system_powerdown")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -268,7 +284,28 @@ def stop(name, timeout=180):
         except LabError:
             pass  # QEMU can drop the connection while it exits.
         time.sleep(0.5)
-    raise LabError(f"{name} did not shut down within {timeout} seconds.")
+    raise LabError(f"{name} did not stop within {timeout} seconds. Use 'stop {name} --force' to cut its power.")
+
+
+def heartbeat(name):
+    """Return True only for a valid reply with this guest's own site ID."""
+    port = HEARTBEAT_PORTS[name]
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as reply:
+            return json.load(reply) == {"site_id": name}
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def status(name):
+    if not (guest_dir(name) / "disk.qcow2").exists():
+        return {"vm": "not created", "heartbeat": False}
+    control = connect(name)
+    if control is None:
+        return {"vm": "off", "heartbeat": False}
+    with control:
+        state = control.execute("query-status")["status"]
+    return {"vm": state, "heartbeat": heartbeat(name)}
 
 
 # Guest access
@@ -315,6 +352,26 @@ def wait_ready(name, timeout=2400):
                    f"See {guest_dir(name) / 'serial.log'}. {detail}".rstrip())
 
 
+def install_agent(name):
+    """Install or update the heartbeat agent on a guest that already exists."""
+    steps = ["set -e"]
+    for path, text in agent_files(name).items():
+        code = base64.b64encode(text.encode()).decode()
+        steps.append(f"sudo mkdir -p {path.rsplit('/', 1)[0]}")
+        steps.append(f"echo {code} | base64 -d | sudo tee {path} > /dev/null")
+    steps += ["sudo systemctl daemon-reload", "sudo systemctl enable planb-heartbeat.service",
+              "sudo systemctl restart planb-heartbeat.service"]
+    result = ssh(name, "; ".join(steps), text=True, capture_output=True)
+    if result.returncode:
+        raise LabError(f"Could not install the heartbeat on {name}: {result.stderr.strip()}")
+    deadline = time.monotonic() + 30
+    while not heartbeat(name):
+        if time.monotonic() > deadline:
+            raise LabError(f"The heartbeat on {name} did not answer. "
+                           f"Run 'ssh {name} journalctl -u planb-heartbeat'.")
+        time.sleep(0.5)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="python -m qemu_lab.lab", description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -334,7 +391,11 @@ def build_parser():
     command.add_argument("--vcpus", type=int)
     command.add_argument("--ram-mib", type=int)
     add("wait", "wait until guests finish first-boot setup").add_argument("--timeout", type=int, default=2400)
-    add("stop", "shut guests down cleanly").add_argument("--timeout", type=int, default=180)
+    command = add("stop", "shut guests down")
+    command.add_argument("--timeout", type=int, default=180)
+    command.add_argument("--force", action="store_true", help="cut the power, as in a sudden outage")
+    add("status", "show VM and heartbeat state")
+    add("install-agent", "install or update the heartbeat on running guests")
     add("destroy", "delete guest disks").add_argument("--yes", action="store_true", required=True)
     add("ssh", "open a shell or run a command", many=False).add_argument("command", nargs=argparse.REMAINDER)
     return parser
@@ -358,7 +419,13 @@ def main(argv=None):
                 wait_ready(name, args.timeout)
                 print(f"{name}: ready")
             elif args.action == "stop":
-                print(f"{name}: {'stopped' if stop(name, args.timeout) else 'already off'}")
+                print(f"{name}: {'stopped' if stop(name, args.timeout, args.force) else 'already off'}")
+            elif args.action == "status":
+                state = status(name)
+                print(f"{name}: vm {state['vm']}, heartbeat {'ok' if state['heartbeat'] else 'no answer'}")
+            elif args.action == "install-agent":
+                install_agent(name)
+                print(f"{name}: heartbeat ok")
             elif args.action == "destroy":
                 destroy(name)
                 print(f"{name}: destroyed")

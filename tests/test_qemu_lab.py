@@ -2,12 +2,14 @@ import json
 import re
 import socket
 import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
 import yaml
 
-from qemu_lab import lab
+from qemu_lab import heartbeat, lab
 
 
 @pytest.fixture(autouse=True)
@@ -164,3 +166,64 @@ def test_forwards_match_the_shared_contract():
 def test_control_ports_stay_free_for_the_host():
     used = {port for name in lab.GUESTS for port in lab.port_forwards(name)}
     assert not used & {8000, 8001, 8080}
+
+
+@pytest.fixture
+def agent():
+    with heartbeat.create_server("backup", "127.0.0.1", 0) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield server.server_port
+        server.shutdown()
+
+
+def test_heartbeat_identifies_its_site(agent):
+    with urllib.request.urlopen(f"http://127.0.0.1:{agent}/health", timeout=2) as reply:
+        assert reply.status == 200
+        assert json.load(reply) == {"site_id": "backup"}
+    with pytest.raises(urllib.error.HTTPError, match="404"):
+        urllib.request.urlopen(f"http://127.0.0.1:{agent}/", timeout=2)
+
+
+def test_heartbeat_rejects_an_unknown_site():
+    with pytest.raises(SystemExit):
+        heartbeat.create_server("other", "127.0.0.1", 0)
+
+
+def test_heartbeat_check_requires_the_right_site(agent, monkeypatch):
+    monkeypatch.setitem(lab.HEARTBEAT_PORTS, "backup", agent)
+    monkeypatch.setitem(lab.HEARTBEAT_PORTS, "ramses", agent)
+    assert lab.heartbeat("backup")
+    assert not lab.heartbeat("ramses")
+
+
+def test_heartbeat_ports_are_forwarded():
+    for name, port in heartbeat.PORTS.items():
+        assert port in lab.GUESTS[name]["forwards"]
+
+
+@pytest.mark.parametrize("name", lab.GUESTS)
+def test_first_boot_installs_the_agent_without_docker(name):
+    data = yaml.safe_load(lab.user_data(name, "KEY"))
+    files = {entry["path"]: entry["content"] for entry in data["write_files"]}
+    assert f"SITE_ID={name}\n" in files["/etc/planb/heartbeat.env"]
+    assert "docker" not in files["/etc/systemd/system/planb-heartbeat.service"].lower()
+    assert ["systemctl", "enable", "--now", "planb-heartbeat.service"] in data["runcmd"]
+
+
+def test_status_reports_a_guest_that_does_not_exist():
+    assert lab.status("ramses") == {"vm": "not created", "heartbeat": False}
+
+
+@pytest.mark.parametrize("force, expected", [(False, "system_powerdown"), (True, "quit")])
+def test_stop_sends_the_requested_power_action(fake_qemu, force, expected):
+    received = fake_qemu("ramses", "planb-ramses")
+    with pytest.raises(lab.LabError, match="did not stop"):
+        lab.stop("ramses", timeout=0, force=force)
+    assert received == ["qmp_capabilities", "query-name", expected]
+
+
+def test_forced_stop_never_touches_another_vm(fake_qemu):
+    received = fake_qemu("ramses", "someone-else")
+    with pytest.raises(lab.LabError, match="Nothing was changed"):
+        lab.stop("ramses", force=True)
+    assert "quit" not in received

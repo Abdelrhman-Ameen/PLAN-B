@@ -1,0 +1,146 @@
+import json
+import socket
+import threading
+
+import pytest
+import yaml
+
+from qemu_lab import lab
+
+
+@pytest.fixture(autouse=True)
+def isolated_lab(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANB_LAB_DIR", str(tmp_path / "lab"))
+    monkeypatch.setenv("PLANB_ACCEL", "tcg")
+    monkeypatch.setattr(lab, "tool", lambda name: name)
+    monkeypatch.setattr(lab, "ssh_key", lambda: tmp_path / "id_ed25519")
+
+
+@pytest.fixture
+def fake_qemu(monkeypatch):
+    """A QMP server that answers for the VM name it is given."""
+    servers = []
+
+    def serve(guest, vm_name):
+        server = socket.create_server(("127.0.0.1", 0))
+        servers.append(server)
+        monkeypatch.setitem(lab.GUESTS[guest], "qmp_port", server.getsockname()[1])
+        received = []
+
+        def answer():
+            while True:
+                try:
+                    client, _ = server.accept()
+                except OSError:
+                    return
+                with client, client.makefile("rwb") as stream:
+                    stream.write(b'{"QMP": {}}\n')
+                    stream.flush()
+                    for line in stream:
+                        command = json.loads(line)["execute"]
+                        received.append(command)
+                        value = {"name": vm_name} if command == "query-name" else {}
+                        stream.write(b'{"event": "NOISE"}\n' + json.dumps({"return": value}).encode() + b"\n")
+                        stream.flush()
+
+        threading.Thread(target=answer, daemon=True).start()
+        return received
+
+    yield serve
+    for server in servers:
+        server.close()
+
+
+def test_guests_share_no_host_port_address_or_disk():
+    ports = [port for name in lab.GUESTS for port in [*lab.port_forwards(name), lab.GUESTS[name]["qmp_port"]]]
+    assert len(ports) == len(set(ports))
+    for key in ("mac", "subnet", "address"):
+        assert len({guest[key] for guest in lab.GUESTS.values()}) == len(lab.GUESTS)
+    assert lab.guest_dir("ramses") != lab.guest_dir("backup")
+
+
+def test_backup_meets_the_contract_size():
+    assert lab.GUESTS["backup"]["vcpus"] >= 4
+    assert lab.GUESTS["backup"]["ram_mib"] >= 3072
+
+
+@pytest.mark.parametrize("name", lab.GUESTS)
+def test_every_listener_is_loopback_only(name):
+    command = lab.qemu_command(name)
+    netdev = command[command.index("-netdev") + 1]
+    forwards = [part for part in netdev.split(",") if part.startswith("hostfwd=")]
+    assert forwards and all(part.startswith("hostfwd=tcp:127.0.0.1:") for part in forwards)
+    assert command[command.index("-qmp") + 1].startswith("tcp:127.0.0.1:")
+
+
+def test_size_overrides_reach_qemu():
+    command = lab.qemu_command("ramses", vcpus=2, ram_mib=1024)
+    assert command[command.index("-smp") + 1] == "2"
+    assert command[command.index("-m") + 1] == "1024"
+
+
+def test_user_data_allows_only_key_login():
+    text = lab.user_data("ramses", "ssh-ed25519 KEY")
+    assert text.startswith("#cloud-config\n")
+    data = yaml.safe_load(text)
+    assert data["ssh_pwauth"] is False
+    assert data["users"][0]["lock_passwd"] is True
+    assert data["users"][0]["ssh_authorized_keys"] == ["ssh-ed25519 KEY"]
+
+
+def test_fetch_rejects_an_unverified_image(tmp_path):
+    image = tmp_path / "wrong.qcow2"
+    image.write_bytes(b"wrong")
+    with pytest.raises(lab.LabError, match="checksum"):
+        lab.fetch(image)
+    assert not list(lab.lab_dir().iterdir())
+
+
+def test_create_refuses_to_overwrite_a_disk():
+    lab.guest_dir("ramses").mkdir(parents=True)
+    disk = lab.guest_dir("ramses") / "disk.qcow2"
+    disk.write_bytes(b"data")
+    with pytest.raises(lab.LabError, match="already exists"):
+        lab.create("ramses")
+    assert disk.read_bytes() == b"data"
+
+
+def test_start_reports_a_port_conflict(monkeypatch):
+    lab.guest_dir("ramses").mkdir(parents=True)
+    (lab.guest_dir("ramses") / "disk.qcow2").touch()
+    monkeypatch.setattr(lab, "running", lambda name: False)
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        port = other.getsockname()[1]
+        monkeypatch.setitem(lab.GUESTS["ramses"], "ssh_port", port)
+        with pytest.raises(lab.LabError, match=str(port)):
+            lab.start("ramses")
+
+
+def test_running_checks_the_vm_name(fake_qemu):
+    fake_qemu("ramses", "planb-ramses")
+    assert lab.running("ramses")
+
+
+def test_stop_never_touches_another_vm(fake_qemu):
+    received = fake_qemu("ramses", "someone-else")
+    with pytest.raises(lab.LabError, match="Nothing was changed"):
+        lab.stop("ramses")
+    assert "system_powerdown" not in received
+
+
+def test_destroy_refuses_a_running_guest(fake_qemu):
+    fake_qemu("ramses", "planb-ramses")
+    lab.guest_dir("ramses").mkdir(parents=True)
+    with pytest.raises(lab.LabError, match="Stop ramses"):
+        lab.destroy("ramses")
+    assert lab.guest_dir("ramses").exists()
+
+
+def test_unknown_guest_is_rejected():
+    with pytest.raises(SystemExit):
+        lab.main(["stop", "other"])
+
+
+def test_ssh_options_need_no_quoting():
+    options = [part for part in lab.ssh_command("ramses") if "=" in part]
+    assert not any(character in option for option in options for character in ' "')

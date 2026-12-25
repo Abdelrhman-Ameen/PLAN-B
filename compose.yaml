@@ -1,6 +1,7 @@
 name: ramses
 
 x-demo: &demo
+  profiles: [local, vm]
   image: planb/demo:v1
   pull_policy: never
   restart: "no"
@@ -19,16 +20,31 @@ services:
       ROLE: primary
       DEMO_MODE: ${VOICE_DEMO_MODE:-normal}
     ports:
-      - "127.0.0.1:9001:8080"
+      - "${RAMSES_GUEST_IP:-127.0.0.1}:9001:8080"
   internet:
     <<: *demo
     environment:
       SERVICE_ID: internet
       ROLE: primary
     ports:
-      - "127.0.0.1:9002:8080"
+      - "${RAMSES_GUEST_IP:-127.0.0.1}:9002:8080"
+  sms:
+    <<: *demo
+    environment:
+      SERVICE_ID: sms
+      ROLE: primary
+    ports:
+      - "${RAMSES_GUEST_IP:-127.0.0.1}:9003:8080"
+  ussd:
+    <<: *demo
+    environment:
+      SERVICE_ID: ussd
+      ROLE: primary
+    ports:
+      - "${RAMSES_GUEST_IP:-127.0.0.1}:9004:8080"
   heartbeat:
     <<: *demo
+    profiles: [local]
     environment:
       SERVICE_ID: heartbeat
       ROLE: primary

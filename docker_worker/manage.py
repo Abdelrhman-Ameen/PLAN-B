@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 COMPOSE = ("compose", "-f", str(Path(__file__).resolve().parents[1] / "compose.yaml"), "-p", "ramses")
-PRIMARIES = ("voice", "internet")
+PRIMARIES = ("voice", "internet", "sms", "ussd")
 IMAGE_NAME = re.compile(r"[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*")
 IMAGE_TAG = re.compile(r"[\w][\w.-]{0,127}", re.ASCII)
 
@@ -128,9 +128,9 @@ def pull_image():
 
 
 def primary_action(action):
-    service = input("Ramses primary (voice/internet): ").strip().lower()
+    service = input("Ramses primary (voice/internet/sms/ussd): ").strip().lower()
     if service not in PRIMARIES:
-        raise ValueError("Choose voice or internet. Only Ramses primaries can be controlled here.")
+        raise ValueError("Choose voice, internet, sms or ussd. Only Ramses primaries can be controlled here.")
     if action == "stop" and not confirm(f"Stop the Ramses {service} primary?"):
         print("Stop cancelled.")
         return
@@ -139,7 +139,7 @@ def primary_action(action):
 
 def clean_ramses():
     if confirm("Stop and remove the Ramses Compose project?"):
-        run_docker(*COMPOSE, "down")
+        run_docker(*COMPOSE, "--profile", "local", "down")
     else:
         print("Cleanup cancelled.")
 

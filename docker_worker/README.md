@@ -46,41 +46,66 @@ To check isolation, send a second recovery request with a fresh incident UUID an
 
 ## Local Ramses Compose and outage drills
 
-From the repository root, build the image if it isn't cached, then start the three services and check their status.
+Build the shared image before the drill. Start the four primaries and the local heartbeat fixture from the repository root.
 
 ```cmd
 docker build -t planb/demo:v1 demo
-docker compose up -d --wait
-docker compose ps
+docker compose --profile local up -d --wait
+docker compose --profile local ps
 ```
 
-The loopback health URLs are `http://127.0.0.1:9001/health` for Voice, `http://127.0.0.1:9002/health` for Internet, and `http://127.0.0.1:9000/health` for Heartbeat. Use `curl.exe -i` in Windows to check the HTTP status and service identity. Run the menu with `python -m docker_worker.manage`. When writing a Dockerfile through the menu, finish input with `END` and confirm the path. Builds use the selected Dockerfile's parent directory as their context.
+The local profile publishes Voice, Internet, SMS and USSD on loopback ports 9001 through 9004 in that order. The local heartbeat fixture uses port 9000. Check `/health` and `/` for the expected `service_id` and `role: primary`. Run `python -m docker_worker.manage` to use the terminal menu. When writing a Dockerfile through the menu, finish input with `END` and confirm the path. Builds use the selected Dockerfile's parent directory as their context.
+
+### Lab-only primary stop adapter
+
+Start `python -m docker_worker.fault_adapter` in a second terminal. The adapter defaults to `127.0.0.1:8103`. After operator confirmation, send a POST with the service ID in the path. For example, to stop only Voice:
+
+```cmd
+curl.exe -i -X POST http://127.0.0.1:8103/lab/stop/voice
+```
+
+The adapter accepts `voice`, `internet`, `sms` and `ussd`. It checks the Compose project, service, image and primary identity before stopping the container. It returns HTTP 204 after confirming the container exited, including on a repeated stop. Unknown or missing primaries return 404, ambiguous or unrelated containers return 409, and Docker failures or unconfirmed stops return 503. Restore the service with `docker compose --profile local start voice`.
+
+### Ramses VM deployment
+
+On Ramses, prepare `planb/demo:v1` locally and use the isolated guest interface address assigned by the QEMU network. If the local fixture is already running on the same machine, remove it with `docker compose --profile local down` before switching profiles. For example, with guest address `192.168.50.1`:
+
+```sh
+export RAMSES_GUEST_IP=192.168.50.1
+docker compose --profile vm up -d --wait
+docker compose --profile vm ps
+python -m docker_worker.fault_adapter
+```
+
+The VM profile starts only the four primaries. Run the Linux heartbeat agent separately. Forward host loopback ports 9001–9004 and 8103 to those ports on the guest interface. The heartbeat agent uses 9000 independently of Compose. On Backup Central, cache the same image and follow the worker deployment instructions above. The operator can restore a stopped primary from Ramses with `docker compose --profile vm start voice`.
+
+### Local outage checks
 
 Stop Voice and check that its health URL is unreachable while Internet and Heartbeat still return 200. Restore Voice, then repeat with Internet.
 
 ```cmd
-docker compose stop voice
+docker compose --profile local stop voice
 curl.exe -i http://127.0.0.1:9001/health
 curl.exe -i http://127.0.0.1:9002/health
 curl.exe -i http://127.0.0.1:9000/health
-docker compose start voice
+docker compose --profile local start voice
 ```
 
-Stop just Heartbeat with `docker compose stop heartbeat`, check both primaries, then run `docker compose start heartbeat`. To try slow Voice health in Command Prompt, set `VOICE_DEMO_MODE=slow` before recreating Voice. Clear it afterward and recreate Voice again.
+Stop just Heartbeat with `docker compose --profile local stop heartbeat`, check all four primaries, then run `docker compose --profile local start heartbeat`. To try slow Voice health in Command Prompt, set `VOICE_DEMO_MODE=slow` before recreating Voice. Clear it afterward and recreate Voice again.
 
 ```cmd
 set VOICE_DEMO_MODE=slow
-docker compose up -d --wait voice
+docker compose --profile local up -d --wait voice
 curl.exe -i -w "\nSeconds: %{time_total}\n" http://127.0.0.1:9001/health
 set VOICE_DEMO_MODE=
-docker compose up -d --wait voice
+docker compose --profile local up -d --wait voice
 ```
 
-Use `docker compose down` to simulate a full Ramses outage. If the separate Voice backup from [the demo recipe](../demo/README.md) is running, its health URL on port 9101 should still return 200 while all three Ramses endpoints are down. Restore Ramses with `docker compose up -d --wait`.
+Use `docker compose --profile local down` to simulate a full Ramses outage. If the separate Voice backup from [the demo recipe](../demo/README.md) is running, its health URL on port 9101 should still return 200 while all five local endpoints are down. Restore Ramses with `docker compose --profile local up -d --wait`.
 
-With the separate backup running, run both the menu tests and the live Compose smoke test. The smoke test deliberately stops and restores Ramses. It leaves the three Ramses services running.
+With the separate backup running, run both the menu tests and the live Compose smoke test. The smoke test deliberately stops and restores Ramses. It leaves the four primaries and local heartbeat running.
 
 ```cmd
-python -m pytest -q tests/test_docker_manage.py
+python -m pytest -q tests/test_docker_manage.py tests/test_fault_adapter.py
 python -m pytest -q -s tests/compose_smoke.py
 ```

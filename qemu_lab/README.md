@@ -112,7 +112,7 @@ Disks, the generated SSH key and logs stay in `.lab/`, which Git ignores. Guests
 - **A guest does not start:** the error includes QEMU's message, also saved in `.lab/<guest>/qemu.log`.
 - **`wait` times out:** read `.lab/<guest>/serial.log` for the boot output.
 - **Ports in use:** the error lists them. Find the program with `ss -ltnp` on Linux or `netstat -ano` on Windows and stop it. The local Compose fixture uses 9000–9004, so run `docker compose --profile local down` first.
-- **`heartbeat no answer` while the VM runs:** the guest may still be booting. Otherwise run `python -m qemu_lab.lab ssh ramses journalctl -u planb-heartbeat`.
+- **`heartbeat no answer` while the VM runs:** the guest may still be booting. Otherwise run `python -m qemu_lab.lab ssh ramses sudo journalctl -u planb-heartbeat`.
 - **Connection accepted, then closed or reset:** the guest is up, but nothing is listening on its address at that port.
 
 ## Tests

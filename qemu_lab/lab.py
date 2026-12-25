@@ -203,13 +203,16 @@ def qemu_command(name, vcpus=None, ram_mib=None):
 def connect(name):
     """Open the guest's control port, or return None when the guest is off."""
     port = GUESTS[name]["qmp_port"]
+    control = None
     try:
         control = QMP(port)
+        found = control.execute("query-name").get("name")
     except ConnectionRefusedError:
         return None
     except (OSError, QMPError) as exc:
+        if control:
+            control.close()
         raise LabError(f"Control port {port} for {name} did not answer correctly: {exc}") from exc
-    found = control.execute("query-name").get("name")
     if found != f"planb-{name}":
         control.close()
         raise LabError(f"Control port {port} belongs to {found!r}, not planb-{name}. Nothing was changed.")
@@ -275,7 +278,12 @@ def stop(name, timeout=180, force=False):
     if control is None:
         return False
     with control:
-        control.execute("quit" if force else "system_powerdown")
+        try:
+            control.execute("quit" if force else "system_powerdown")
+        except (OSError, QMPError) as exc:
+            # QEMU may exit before it replies to quit. The loop below confirms the exit.
+            if not force:
+                raise LabError(f"Could not ask {name} to shut down: {exc}") from exc
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -304,7 +312,10 @@ def status(name):
     if control is None:
         return {"vm": "off", "heartbeat": False}
     with control:
-        state = control.execute("query-status")["status"]
+        try:
+            state = control.execute("query-status")["status"]
+        except (OSError, QMPError) as exc:
+            raise LabError(f"Could not read the state of {name}: {exc}") from exc
     return {"vm": state, "heartbeat": heartbeat(name)}
 
 
@@ -368,7 +379,7 @@ def install_agent(name):
     while not heartbeat(name):
         if time.monotonic() > deadline:
             raise LabError(f"The heartbeat on {name} did not answer. "
-                           f"Run 'ssh {name} journalctl -u planb-heartbeat'.")
+                           f"Run 'ssh {name} sudo journalctl -u planb-heartbeat'.")
         time.sleep(0.5)
 
 

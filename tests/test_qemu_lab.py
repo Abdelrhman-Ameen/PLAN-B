@@ -25,7 +25,7 @@ def fake_qemu(monkeypatch):
     """A QMP server that answers for the VM name it is given."""
     servers = []
 
-    def serve(guest, vm_name):
+    def serve(guest, vm_name, exit_on=None):
         server = socket.create_server(("127.0.0.1", 0))
         servers.append(server)
         monkeypatch.setitem(lab.GUESTS[guest], "qmp_port", server.getsockname()[1])
@@ -43,6 +43,9 @@ def fake_qemu(monkeypatch):
                     for line in stream:
                         command = json.loads(line)["execute"]
                         received.append(command)
+                        if command == exit_on:
+                            server.close()
+                            break
                         value = {"name": vm_name} if command == "query-name" else {}
                         stream.write(b'{"event": "NOISE"}\n' + json.dumps({"return": value}).encode() + b"\n")
                         stream.flush()
@@ -227,3 +230,15 @@ def test_forced_stop_never_touches_another_vm(fake_qemu):
     with pytest.raises(lab.LabError, match="Nothing was changed"):
         lab.stop("ramses", force=True)
     assert "quit" not in received
+
+
+def test_forced_stop_succeeds_when_qemu_exits_without_replying(fake_qemu):
+    received = fake_qemu("ramses", "planb-ramses", exit_on="quit")
+    assert lab.stop("ramses", timeout=15, force=True)
+    assert received[-1] == "quit"
+
+
+def test_control_failure_is_reported_as_a_lab_error(fake_qemu):
+    fake_qemu("ramses", "planb-ramses", exit_on="query-name")
+    with pytest.raises(lab.LabError, match="did not answer correctly"):
+        lab.running("ramses")

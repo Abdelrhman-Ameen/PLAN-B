@@ -5,6 +5,7 @@ import json
 import socket
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from queue import Empty, Queue
@@ -46,11 +47,8 @@ class Fixture:
         ports = " ".join(map(str, guest["forwards"]))
         script = f"/tmp/planb-fixture-{name}.py"
         self.process = subprocess.Popen(
-            # The heartbeat owns one of the ports, so pause it while the listeners run.
-            lab.ssh_command(name, "sudo systemctl stop planb-heartbeat; "
-                                  f"echo {code} | base64 -d > {script} && "
-                                  f"python3 {script} {name} {guest['address']} {ports}; "
-                                  "sudo systemctl start planb-heartbeat"),
+            lab.ssh_command(name, f"echo {code} | base64 -d > {script} && "
+                                  f"exec python3 {script} {name} {guest['address']} {ports}"),
             cwd=lab.guest_dir(name), text=True,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
@@ -124,10 +122,36 @@ def wrong_answers(name):
     return [port for port in lab.GUESTS[name]["forwards"] if answer(port) != {"fixture": name, "port": port}]
 
 
+def set_heartbeat(name, action):
+    try:
+        result = lab.ssh(name, "sudo", "systemctl", action, "planb-heartbeat.service",
+                         capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise lab.LabError(f"Could not {action} the heartbeat on {name}: {exc}") from exc
+    if result.returncode:
+        raise lab.LabError(f"Could not {action} the heartbeat on {name}: {result.stderr.strip()}")
+
+
+def restore_heartbeat(name):
+    set_heartbeat(name, "start")
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if lab.heartbeat(name):
+            return
+        time.sleep(0.25)
+    raise lab.LabError(f"Heartbeat on {name} did not answer with its site ID after restart.")
+
+
 def smoke(stop_ramses=False):
-    fixtures, passed = [], []
+    fixtures, paused, passed = [], [], []
+    ramses_stopped = False
     try:
         for name in lab.GUESTS:
+            if not lab.heartbeat(name):
+                raise lab.LabError(f"Start the heartbeat on {name} before running the smoke test.")
+            # Restoration is needed even if SSH loses the response to a stop.
+            paused.append(name)
+            set_heartbeat(name, "stop")
             fixtures.append(Fixture(name))
         for name in lab.GUESTS:
             ports = lab.GUESTS[name]["forwards"]
@@ -142,12 +166,25 @@ def smoke(stop_ramses=False):
             print("SKIP  the host has no network address to check")
         if stop_ramses:
             lab.stop("ramses")
+            ramses_stopped = True
             passed.append(check("ramses ports are gone after only ramses stops",
                                 [port for port in lab.port_forwards("ramses") if accepts("127.0.0.1", port)]))
             passed.append(check("backup ports still answer", wrong_answers("backup")))
     finally:
         for fixture in fixtures:
-            fixture.close()
+            try:
+                fixture.close()
+            except OSError as exc:
+                passed.append(check("close SSH fixture", [str(exc)]))
+        for name in paused:
+            if name == "ramses" and ramses_stopped:
+                continue
+            try:
+                restore_heartbeat(name)
+            except (lab.LabError, OSError) as exc:
+                passed.append(check(f"{name}: heartbeat restored", [str(exc)]))
+            else:
+                passed.append(check(f"{name}: heartbeat restored", []))
     return all(passed)
 
 

@@ -88,7 +88,7 @@ Inside a guest, services must listen on that guest's address: set `RAMSES_GUEST_
 
 QEMU accepts connections on a forwarded port even when nothing in the guest is listening. Judge health by the HTTP reply, never by a TCP connection.
 
-With both guests running and their containers, worker and fault adapter stopped, check every forward with temporary listeners. The test pauses the heartbeats and starts them again when it ends:
+With both guests and their Linux heartbeat agents running, stop the containers, worker and fault adapter before checking every forward with temporary listeners. The test pauses the heartbeats and verifies they answer again on each guest left running. With `--stop-ramses`, Ramses is left off and its enabled heartbeat unit returns on the next boot.
 
 ```sh
 python -m qemu_lab.network_smoke

@@ -8,16 +8,17 @@ from uuid import UUID
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from orchestrator.controls import Controls, ResetUnavailable
 from orchestrator.dispatcher import (
     WORKER_TIMEOUT,
     Dispatcher,
     IncidentConflict,
     ServiceStatus,
 )
-from orchestrator.scheduler import Incident, Inventory, Scheduler, load_inventory
+from orchestrator.scheduler import Capacity, Incident, Inventory, Scheduler, load_inventory
 
 
 INVENTORY_PATH = Path(__file__).resolve().parents[1] / "services.yaml"
@@ -26,6 +27,11 @@ INVENTORY_PATH = Path(__file__).resolve().parents[1] / "services.yaml"
 class IncidentRequest(BaseModel):
     incident_id: UUID
     service_id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")
+
+
+class BudgetRequest(BaseModel):
+    cpu: int = Field(ge=0, strict=True)
+    ram_mib: int = Field(ge=0, strict=True)
 
 
 def create_app(
@@ -44,6 +50,7 @@ def create_app(
         ) as client:
             dispatcher = Dispatcher(inventory, scheduler or Scheduler(inventory), client, worker_timeout)
             app.state.dispatcher = dispatcher
+            app.state.controls = Controls(inventory, dispatcher, client, worker_timeout=worker_timeout)
             loop = asyncio.create_task(dispatcher.run())
             try:
                 yield
@@ -70,6 +77,31 @@ def create_app(
             return replace(app.state.dispatcher.service_status(service_id))
         except KeyError as exc:
             raise HTTPException(404, "Unknown service.") from exc
+
+    @app.get("/budget")
+    async def read_budget():
+        return app.state.controls.budget()
+
+    @app.put("/budget")
+    async def change_budget(request: BudgetRequest):
+        try:
+            return app.state.controls.set_budget(Capacity(request.cpu, request.ram_mib))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/reset/{service_id}", status_code=204)
+    async def reset(service_id: str, request: IncidentRequest) -> Response:
+        if service_id != request.service_id:
+            raise HTTPException(409, "Service ID in the request does not match the path.")
+        try:
+            await app.state.controls.reset(Incident(str(request.incident_id), service_id))
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown service.") from exc
+        except IncidentConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ResetUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return Response(status_code=204)
 
     return app
 

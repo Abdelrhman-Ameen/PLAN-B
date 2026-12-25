@@ -176,6 +176,7 @@ class Scheduler:
         self._clock = clock
         self._lock = Lock()
         self._reserved = Capacity(0, 0)
+        self._reservations: dict[Incident, Capacity] = {}
         self._deadline = None
         self._collecting: list[Incident] = []
         self._queued: list[Incident] = []
@@ -184,6 +185,8 @@ class Scheduler:
         if incident.service_id not in self._services:
             raise ValueError(f"Unknown service_id: {incident.service_id}")
         with self._lock:
+            if incident in self._reservations or incident in self._queued or incident in self._collecting:
+                return
             now = self._clock()
             self._finish_batch(now)
             if self._deadline is None:
@@ -208,6 +211,7 @@ class Scheduler:
             if not total.fits_within(self._budget):
                 break
             self._reserved = total
+            self._reservations[incident] = demand
             admitted.append(self._queued.pop(0))
         return tuple(admitted)
 
@@ -232,3 +236,25 @@ class Scheduler:
         with self._lock:
             self._finish_batch(self._clock())
             return SchedulerState(self._budget, self._reserved, tuple(self._queued), tuple(self._collecting))
+
+    def cancel(self, incident: Incident) -> bool:
+        """Remove a pending incident without changing any reservations."""
+        with self._lock:
+            if incident in self._collecting:
+                self._collecting.remove(incident)
+                if not self._collecting:
+                    self._deadline = None
+                return True
+            if incident in self._queued:
+                self._queued.remove(incident)
+                return True
+            return False
+
+    def release(self, incident: Incident) -> bool:
+        """Remove a reservation after the caller has confirmed worker cleanup."""
+        with self._lock:
+            demand = self._reservations.pop(incident, None)
+            if demand is None:
+                return False
+            self._reserved = Capacity(self._reserved.cpu - demand.cpu, self._reserved.ram_mib - demand.ram_mib)
+            return True

@@ -1,7 +1,5 @@
 services:
-  voice:
-    runtime: docker
-    cpu: 1
-    ram_mib: 512
-    backup_port: 9101
-    image: planb/demo:v1
+  voice:    {runtime: docker, cpu: 1, ram_mib: 512,  backup_port: 9101, image: "planb/demo:v1"}
+  internet: {runtime: docker, cpu: 1, ram_mib: 1024, backup_port: 9102, image: "planb/demo:v1"}
+  sms:      {runtime: docker, cpu: 1, ram_mib: 256,  backup_port: 9103, image: "planb/demo:v1"}
+  ussd:     {runtime: docker, cpu: 1, ram_mib: 256,  backup_port: 9104, image: "planb/demo:v1"}

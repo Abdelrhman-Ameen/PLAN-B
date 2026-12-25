@@ -9,9 +9,30 @@ python -m pytest -q tests/test_docker_worker.py
 python -m docker_worker.api
 ```
 
-The worker listens on loopback port 8101. Keep one worker process so requests for the same service share the same lock. The included inventory runs Voice on port 9101. To use the team's shared inventory, set `PLANB_INVENTORY` to its path before starting the worker. Startup uses the cached image and has a 30-second deadline.
+## Local and guest deployment
 
-Free port 9101 before starting a recovery. If the manual Voice demo from #2 is still running, stop it with `docker stop planb-voice-demo`.
+Run one worker process on Backup Central so requests for the same service share a lock. The worker uses the guest's local Docker socket (Docker Desktop's named pipe on Windows). Build the image once before the drill. Recovery uses the cached tag with `--pull=never` and a 30-second startup deadline.
+
+The default [inventory](services.yaml) works on a single host. Set `PLANB_INVENTORY` to a shared YAML file to override it. Only the four configured Docker services are eligible for recovery.
+
+| Service | Host backup URL | CPU | RAM (MiB) |
+| --- | --- | ---: | ---: |
+| Voice | `http://127.0.0.1:9101` | 1 | 512 |
+| Internet | `http://127.0.0.1:9102` | 1 | 1024 |
+| SMS | `http://127.0.0.1:9103` | 1 | 256 |
+| USSD | `http://127.0.0.1:9104` | 1 | 256 |
+
+For the local fixture, the worker and backups listen on loopback. Free the selected backup port before testing. If the manual Voice demo is using 9101, stop it with `docker stop planb-voice-demo`.
+
+For the VM lab, set `PLANB_GUEST_IP` to the backup guest's isolated interface address. For example, if the guest uses `192.168.50.2`, run this inside it:
+
+```sh
+PLANB_GUEST_IP=192.168.50.2 python -m docker_worker.api
+```
+
+Forward host loopback port 8101 to the guest worker on 8101. For each service, forward its host `backup_port` to the guest's `guest_port`, which defaults to the same number. The worker publishes and probes on the guest interface and returns the host loopback URL. For example, with `backup_port: 9103` and `guest_port: 19103`, the worker checks `http://192.168.50.2:19103/health` and `/` and returns `http://127.0.0.1:9103` for SMS. Keep ports distinct within each side.
+
+## Recovery and release
 
 Send the following JSON to `POST http://127.0.0.1:8101/recover` with `Content-Type: application/json`.
 
@@ -21,7 +42,9 @@ Send the following JSON to `POST http://127.0.0.1:8101/recover` with `Content-Ty
 
 Expect `status: ready` and `backup_url: http://127.0.0.1:9101`. Check `/health` and `/` on the returned URL, then repeat the recover request and check that `docker ps --filter name=planb-voice-backup` shows one container. Send the same JSON to `POST http://127.0.0.1:8101/release` twice. Both releases should return HTTP 204 and the container should be gone.
 
-## Ramses Compose and outage drills
+To check isolation, send a second recovery request with a fresh incident UUID and `service_id: internet`. Release Voice using its original ID pair and verify that Internet still answers at `http://127.0.0.1:9102/health`. Release Internet with its own ID pair. A conflicting incident or mismatched resource limits prevents reuse.
+
+## Local Ramses Compose and outage drills
 
 From the repository root, build the image if it isn't cached, then start the three services and check their status.
 

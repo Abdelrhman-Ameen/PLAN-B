@@ -153,7 +153,8 @@ def accelerator():
 
 def port_forwards(name):
     """Host port to guest port."""
-    return {GUESTS[name]["ssh_port"]: 22}
+    guest = GUESTS[name]
+    return {guest["ssh_port"]: 22, **{port: port for port in guest["forwards"]}}
 
 
 def qemu_command(name, vcpus=None, ram_mib=None):
@@ -229,7 +230,9 @@ def start(name, vcpus=None, ram_mib=None):
         return False
     busy = busy_ports(name)
     if busy:
-        raise LabError(f"Host ports already in use for {name}: {', '.join(map(str, busy))}")
+        finder = "netstat -ano" if os.name == "nt" else "ss -ltnp"
+        raise LabError(f"Host ports already in use for {name}: {', '.join(map(str, busy))}. "
+                       f"Find the program with '{finder}' and stop it.")
     if os.name == "nt":
         detached = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
     else:

@@ -11,6 +11,8 @@ guests:
     address: "192.168.51.10"
     ssh_port: 2201
     qmp_port: 4401
+    # heartbeat, voice, internet, sms, ussd, fault adapter
+    forwards: [9000, 9001, 9002, 9003, 9004, 8103]
   backup:
     vcpus: 4
     ram_mib: 3072
@@ -20,3 +22,5 @@ guests:
     address: "192.168.52.10"
     ssh_port: 2202
     qmp_port: 4402
+    # heartbeat, voice, internet, sms, ussd, Docker worker
+    forwards: [9100, 9101, 9102, 9103, 9104, 8101]

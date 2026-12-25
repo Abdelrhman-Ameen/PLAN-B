@@ -243,12 +243,20 @@ def start(name, vcpus=None, ram_mib=None):
             stdin=subprocess.DEVNULL, stdout=log, stderr=log, **detached,
         )
     deadline = time.monotonic() + 30
-    while process.poll() is None and time.monotonic() < deadline:
-        if running(name):
-            return True
-        time.sleep(0.25)
-    if process.poll() is None:
-        process.kill()
+    started = False
+    try:
+        while process.poll() is None and time.monotonic() < deadline:
+            if running(name):
+                started = True
+                return True
+            time.sleep(0.25)
+    finally:
+        # A failed QMP handshake can raise before the startup deadline.
+        # Clean up only the process this invocation launched.
+        if not started:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
     detail = (folder / "qemu.log").read_text(encoding="utf-8", errors="replace").strip()
     raise LabError(f"{name} did not start. {detail}")
 

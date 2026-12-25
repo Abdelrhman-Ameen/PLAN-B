@@ -3,11 +3,30 @@ import re
 import socket
 import threading
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
 
 from qemu_lab import lab
+
+
+def test_start_reaps_own_process_when_qmp_handshake_fails(monkeypatch, tmp_path):
+    (tmp_path / "disk.qcow2").touch()
+    monkeypatch.setattr(lab, "guest_dir", lambda name: tmp_path)
+    monkeypatch.setattr(lab, "busy_ports", lambda name: [])
+    monkeypatch.setattr(lab, "qemu_command", lambda *args: ["fake-qemu"])
+    running = Mock(side_effect=[False, lab.LabError("QMP handshake failed")])
+    monkeypatch.setattr(lab, "running", running)
+    child = Mock()
+    child.poll.return_value = None
+    monkeypatch.setattr(lab.subprocess, "Popen", Mock(return_value=child))
+
+    with pytest.raises(lab.LabError, match="QMP handshake failed"):
+        lab.start("ramses")
+
+    child.kill.assert_called_once_with()
+    child.wait.assert_called_once_with()
 
 
 @pytest.fixture(autouse=True)

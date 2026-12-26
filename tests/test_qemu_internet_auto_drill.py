@@ -1,5 +1,6 @@
 import json
 import subprocess
+import threading
 
 import pytest
 
@@ -20,6 +21,7 @@ class FakeLab:
         self.releases = []
         self.recovers = True
         self.rearm_status = 200
+        self.refusals = 0
         self.leaks_reservation = False
         self.extra_incident = None
         self.monitor_lost_when = lambda: False
@@ -60,6 +62,9 @@ class FakeLab:
             return 200, {"role": "backup" if self.incident else "primary", "incident_id": self.incident,
                          "verified": True}
         if action == "rearm":
+            if self.refusals:
+                self.refusals -= 1
+                return 409, {"detail": "retry when ready"}
             if self.rearm_status == 200:
                 self.incident = self.backup = None
             return self.rearm_status, None
@@ -184,6 +189,22 @@ def test_first_incident_is_kept(monkeypatch):
     assert record.observe()["incident_id"] == "first"
 
 
+def test_refused_return_is_retried_and_recorded(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(drill.time, "sleep", lambda seconds: None)
+    fake.refusals = 1
+    events = run(fake, tmp_path)
+    assert events.count("return_refused") == 1 and events[-1] == "passed"
+    assert fake.releases == []
+
+
+def test_return_refused_three_times_restores_the_lab(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(drill.time, "sleep", lambda seconds: None)
+    fake.refusals = 3
+    events = run(fake, tmp_path, "approved return failed with 409")
+    assert events.count("return_refused") == 3 and events[-1] == "cleanup_complete"
+    assert_restored(fake)
+
+
 def test_leftover_reservation_fails_the_drill(fake, tmp_path):
     fake.leaks_reservation = True
     assert "passed" not in run(fake, tmp_path, "still reserved")
@@ -212,6 +233,74 @@ def test_each_run_gets_its_own_control_folder(tmp_path, monkeypatch):
     second, _ = control.export("HEAD", "HEAD")
     assert second != first and (second / "services.yaml").exists()
     assert log.read_text() == "first run" and (first / "services.yaml").exists()
+
+
+@pytest.fixture
+def commands(tmp_path, monkeypatch):
+    """Let main() run without Git, guests or arguments."""
+    monkeypatch.setattr(lab, "lab_dir", lambda: tmp_path / "lab")
+    monkeypatch.setattr("sys.argv", ["drill"])
+    monkeypatch.setattr(drill, "export", lambda *refs: (tmp_path, {}))
+
+
+def test_only_one_of_two_simultaneous_drills_runs(commands, tmp_path, monkeypatch, capsys):
+    # Every port looks free, so only the lock can reject a start.
+    monkeypatch.setattr(control, "accepts", lambda address, port: False)
+    barrier, refused = threading.Barrier(2), threading.Event()
+    traces, results = [], []
+
+    def running(trace, control_run):
+        traces.append(trace.path)
+        assert refused.wait(10), "Both drills ran at once."
+
+    def start():
+        barrier.wait()
+        results.append(drill.main())
+        if results[-1]:
+            refused.set()
+
+    monkeypatch.setattr(drill, "drill", running)
+    threads = [threading.Thread(target=start) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    assert sorted(results) == [0, 1] and len(traces) == 1
+    assert "already running" in capsys.readouterr().err
+    assert drill.main() == 0  # The lock is free again.
+    assert len(set(traces)) == 2 and all(path.exists() for path in traces)
+
+
+def test_lock_is_held_through_cleanup(commands, fake, monkeypatch):
+    fake.recovers = False
+    monkeypatch.setattr(drill, "Control", lambda folder: fake)
+    clean, held = drill.cleanup, []
+
+    def cleanup(incident):
+        with pytest.raises(lab.LabError, match="already running"):
+            with lab.exclusive():
+                pass
+        held.append(True)
+        return clean(incident)
+
+    monkeypatch.setattr(drill, "cleanup", cleanup)
+    assert drill.main() == 1 and held == [True]
+    with lab.exclusive():
+        pass
+
+
+def test_default_traces_never_share_a_path():
+    assert len({internet_drill.default_trace("x") for _ in range(50)}) == 50
+
+
+def test_control_rejects_a_reply_from_another_program(tmp_path, monkeypatch):
+    # Our own program exits at once, but something else answers 200 on its port.
+    monkeypatch.setattr(control, "accepts", lambda address, port: False)
+    monkeypatch.setattr(control, "request", lambda url: (200, {}))
+    runner = control.Control(tmp_path)
+    with pytest.raises(lab.LabError, match="orchestrator.api did not start"):
+        runner.__enter__()
+    assert runner.processes == []
 
 
 def test_control_refuses_busy_ports(tmp_path, monkeypatch):
@@ -248,6 +337,7 @@ def run_control(monkeypatch, tmp_path, exit_code, on_sleep):
     monkeypatch.setattr(control, "Control", lambda folder: Running())
     monkeypatch.setattr(control.time, "sleep", on_sleep)
     monkeypatch.setattr("sys.argv", ["control"])
+    monkeypatch.setattr(lab, "lab_dir", lambda: tmp_path / "lab")
     return control.main(), Running.stopped
 
 
@@ -262,3 +352,13 @@ def test_ctrl_c_stops_control(tmp_path, monkeypatch, capsys):
 def test_control_ends_when_a_program_stops(tmp_path, monkeypatch, capsys):
     assert run_control(monkeypatch, tmp_path, 1, lambda seconds: None) == (1, True)
     assert "A Control program stopped" in capsys.readouterr().err
+
+
+def test_control_and_drill_cannot_run_together(tmp_path, monkeypatch, capsys):
+    def start_drill(seconds):
+        monkeypatch.setattr("sys.argv", ["drill"])
+        assert drill.main() == 1
+        raise KeyboardInterrupt
+
+    assert run_control(monkeypatch, tmp_path, None, start_drill) == (0, True)
+    assert "already running" in capsys.readouterr().err

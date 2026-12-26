@@ -65,7 +65,9 @@ class Control:
                                        stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         self.processes.append(process)
         deadline = time.monotonic() + 30
-        while request(url)[0] != 200:
+        # A reply alone could come from another program on this port. Uvicorn logs this line only after
+        # it has bound the port itself.
+        while b"Uvicorn running on" not in path.read_bytes() or request(url)[0] != 200:
             if process.poll() is not None or time.monotonic() > deadline:
                 raise lab.LabError(f"{module} did not start. See {path}")
             time.sleep(0.25)
@@ -95,14 +97,15 @@ def main():
     add_refs(parser)
     args = parser.parse_args()
     try:
-        folder, commits = export(args.controller_ref, args.monitor_ref)
-        with Control(folder) as control:
-            print(f"Control is ready (controller {commits['controller']}, monitor {commits['monitor']}). "
-                  f"Logs: {folder}. Press Ctrl+C to stop.", flush=True)
-            while True:
-                time.sleep(0.5)
-                if any(process.poll() is not None for process in control.processes):
-                    raise lab.LabError(f"A Control program stopped. See the logs in {folder}")
+        with lab.exclusive():
+            folder, commits = export(args.controller_ref, args.monitor_ref)
+            with Control(folder) as control:
+                print(f"Control is ready (controller {commits['controller']}, monitor {commits['monitor']}). "
+                      f"Logs: {folder}. Press Ctrl+C to stop.", flush=True)
+                while True:
+                    time.sleep(0.5)
+                    if any(process.poll() is not None for process in control.processes):
+                        raise lab.LabError(f"A Control program stopped. See the logs in {folder}")
     except KeyboardInterrupt:
         print("Control stopped.")
     except lab.LabError as exc:

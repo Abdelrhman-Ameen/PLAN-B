@@ -194,7 +194,8 @@ python -m qemu_lab.lab destroy ramses backup --yes
 | `Host ports already in use` | The message lists the ports. Find the program with `ss -ltnp` (Linux) or `netstat -ano` (Windows) and stop it. |
 | Ports 9000 to 9004 in use | Usually the local Compose fixture: run `docker compose --profile local down`. |
 | Port 9101 in use | Usually the manual Voice demo: run `docker stop planb-voice-demo`. |
-| `Stop the program using port 8000` (or 8001, 8080) | Control is already running, in another terminal or as a drill. Stop that one first. |
+| `Another drill or Control is already running` | Only one can run at a time. Stop the other one, or wait for it to finish. |
+| `Stop the program using port 8000` (or 8001, 8080) | Another program uses that port, such as a Controller started by hand. Stop it first. |
 | A connection opens, then closes with no reply | The guest is up but that service is not running. Run `deploy` again for that guest. |
 | `heartbeat no answer` on a running guest | It may still be booting. Otherwise read `python -m qemu_lab.lab ssh backup sudo journalctl -u planb-heartbeat`. |
 | A service is `failed` | Read the worker's log: `python -m qemu_lab.lab ssh backup sudo journalctl -u planb-worker -n 50`. |

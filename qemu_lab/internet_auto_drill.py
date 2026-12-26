@@ -7,14 +7,13 @@ import sys
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 from qemu_lab import deploy, lab
 from qemu_lab.control import CONTROLLER_URL, GATEWAY_URL, MONITOR_URL, Control, add_refs, export
 from qemu_lab.internet_drill import (
     FAULT_URL, OTHERS, SERVICE, DrillError, Trace, Watch,
-    backup_containers, cleanup_failed_drill, require, wait_until,
+    backup_containers, cleanup_failed_drill, default_trace, require, wait_until,
 )
 from qemu_lab.services import BACKUP, PRIMARY, request, serves
 
@@ -164,9 +163,16 @@ def fail_back(trace, client, incident):
     require(client.answers()[-1] == "backup", "The client left the backup before the return was approved.")
     trace.add("return_eligible")
 
-    started = time.monotonic()
-    status, body = request(f"{GATEWAY_URL}/rearm/{SERVICE}", method="POST", timeout=60)
-    trace.add("return_approved", http=status, seconds=round(time.monotonic() - started, 3), result=body)
+    for attempt in range(1, 4):
+        started = time.monotonic()
+        status, body = request(f"{GATEWAY_URL}/rearm/{SERVICE}", method="POST", timeout=60)
+        trace.add("return_approved" if status == 200 else "return_refused", attempt=attempt, http=status,
+                  seconds=round(time.monotonic() - started, 3), result=body)
+        if status != 409:
+            break
+        # 409 means "retry when ready". A Gateway sync already in progress can undo the approved route.
+        time.sleep(1)
+        require(active_incident() == incident, "The incident changed after the return was refused.")
     require(status == 200, f"The approved return failed with {status}: {body}")
     wait_until(lambda: client.answers()[-1] == "primary", "The client was not returned to the primary.", 30)
     wait_until(lambda: monitored()["incident_id"] is None, "The Monitor did not close the incident.", 30)
@@ -220,15 +226,16 @@ def drill(trace, control):
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m qemu_lab.internet_auto_drill", description=__doc__)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    parser.add_argument("--trace", type=Path, default=lab.lab_dir() / "drills" / f"internet-auto-{stamp}.jsonl")
+    parser.add_argument("--trace", type=Path, default=default_trace("internet-auto"))
     add_refs(parser)
     args = parser.parse_args()
     try:
-        folder, commits = export(args.controller_ref, args.monitor_ref)
-        trace = Trace(args.trace)
-        trace.add("versions", **commits)
-        drill(trace, Control(folder))
+        # Hold the lock until cleanup has finished, not only while Control runs.
+        with lab.exclusive():
+            folder, commits = export(args.controller_ref, args.monitor_ref)
+            trace = Trace(args.trace)
+            trace.add("versions", **commits)
+            drill(trace, Control(folder))
     except (DrillError, lab.LabError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

@@ -176,13 +176,18 @@ def drill(trace, healthy_checks=5, interval=2):
     trace.add("passed")
 
 
+def default_trace(name):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return lab.lab_dir() / "drills" / f"{name}-{stamp}-{uuid.uuid4().hex[:8]}.jsonl"
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python -m qemu_lab.internet_drill", description=__doc__)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    parser.add_argument("--trace", type=Path, default=lab.lab_dir() / "drills" / f"internet-{stamp}.jsonl")
+    parser.add_argument("--trace", type=Path, default=default_trace("internet"))
     args = parser.parse_args()
     try:
-        drill(Trace(args.trace))
+        with lab.exclusive():
+            drill(Trace(args.trace))
     except (DrillError, lab.LabError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

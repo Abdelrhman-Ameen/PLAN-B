@@ -165,7 +165,7 @@ def fail_back(trace, client, incident):
 
     for attempt in range(1, 4):
         started = time.monotonic()
-        status, body = request(f"{GATEWAY_URL}/rearm/{SERVICE}", method="POST", timeout=60)
+        status, body = request(f"{GATEWAY_URL}/rearm/{SERVICE}", method="POST", timeout=75)
         trace.add("return_approved" if status == 200 else "return_refused", attempt=attempt, http=status,
                   seconds=round(time.monotonic() - started, 3), result=body)
         if status != 409:

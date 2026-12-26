@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -35,6 +36,25 @@ class LabError(RuntimeError):
 
 def lab_dir():
     return Path(os.environ.get("PLANB_LAB_DIR", ROOT / ".lab")).resolve()
+
+
+@contextmanager
+def exclusive():
+    """Allow one drill or Control run at a time. The system frees the lock if the program dies."""
+    path = lab_dir() / "lab.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise LabError("Another drill or Control is already running in this lab. Wait for it to finish.") from exc
+        yield
 
 
 def guest_dir(name):

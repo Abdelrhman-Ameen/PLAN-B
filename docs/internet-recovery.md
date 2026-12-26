@@ -29,7 +29,7 @@ The fault adapter and worker start at boot. The primaries do not, because Compos
 python -m qemu_lab.internet_auto_drill
 ```
 
-The command runs the Controller from `origin/orchestrator`, and the Monitor and Gateway from `origin/main`, on the host. Change them with `--controller-ref` and `--monitor-ref`. Ports 8000, 8001 and 8080 must be free. It stops all three programs when it ends. Each run keeps its files and logs in its own folder under `.lab/control/`, which you can delete afterwards.
+The command runs the Controller from `origin/orchestrator`, and the Monitor and Gateway from `origin/main`, on the host. Change them with `--controller-ref` and `--monitor-ref`. Ports 8000, 8001 and 8080 must be free, and only one drill can run at a time: a second one is refused until the first has finished cleaning up. It stops all three programs when it ends. Each run keeps its files and logs in its own folder under `.lab/control/`, which you can delete afterwards.
 
 ### What it checks
 
@@ -59,6 +59,8 @@ The outage includes the Monitor's three misses and the Controller's 5-second bat
 After the cleanup and log-folder fixes, one more run passed (outage 21.0 s, return 2.2 s, 0 of 180 checks missed) while a second copy was started mid-run and refused. In another run the Monitor was killed once the backup was up. The drill failed as intended, released the backup with the saved incident ID and restored the primary.
 
 The host was Windows 10 with QEMU in software emulation, with 1024 MiB for Ramses and 2048 MiB for Backup. Expect different times on Linux with KVM, which is not tested yet.
+
+**A return can be refused once:** in one of seven runs the Gateway answered the approval with 409. Its background sync can overwrite a route that was approved while the sync was running, so the Controller refuses the reset. This was reproduced against the unchanged Gateway code. The drill now approves again, up to three times, and records each refusal in the trace.
 
 **Small margin on the return:** the Gateway waits 2 seconds for the Controller's reset, which includes removing the container. It never timed out in these runs, but whole return requests took 2.0 to 2.8 s, so a slower guest could exceed it.
 

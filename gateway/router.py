@@ -17,6 +17,7 @@ DEFAULT_GATEWAY_PORT = 8080
 DEFAULT_CONTROLLER_URL = "http://127.0.0.1:8000"
 DEFAULT_MONITOR_URL = "http://127.0.0.1:8001"
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 2.0
+DEFAULT_RESET_TIMEOUT_SECONDS = 65.0
 
 DEFAULT_SERVICE_PORTS: dict[str, tuple[int, int]] = {
     "voice": (9001, 9101),
@@ -55,12 +56,15 @@ class GatewayConfig:
     controller_url: str = DEFAULT_CONTROLLER_URL
     monitor_url: str = DEFAULT_MONITOR_URL
     request_timeout_seconds: float = DEFAULT_REQUEST_TIMEOUT_SECONDS
+    reset_timeout_seconds: float = DEFAULT_RESET_TIMEOUT_SECONDS
 
     def __post_init__(self) -> None:
         if not self.services:
             raise ValueError("GatewayConfig requires at least one service.")
         if self.request_timeout_seconds <= 0:
             raise ValueError("request_timeout_seconds must be positive.")
+        if self.reset_timeout_seconds <= 0:
+            raise ValueError("reset_timeout_seconds must be positive.")
 
 
 @dataclass
@@ -192,6 +196,8 @@ class GatewayRouter:
         self.config = config
         self.http_client = http_client
         self._lock = threading.RLock()
+        self._rearming: set[str] = set()
+        self._reset_incidents: set[str] = set()
         self._targets: dict[str, ServiceRouteTarget] = {
             target.service_id: target for target in config.services
         }
@@ -238,6 +244,20 @@ class GatewayRouter:
         incident_id = controller_info.get("incident_id")
         reported_backup_url = controller_info.get("backup_url")
 
+        # Self-heal: if Control already finished reset while Gateway kept a stale incident_id
+        # on a primary route (e.g. after a dropped 204 response), clear the stale ID.
+        if status == "primary" and incident_id is None:
+            with self._lock:
+                state = self._routes[service_id]
+                if (
+                    service_id not in self._rearming
+                    and state.role == "primary"
+                    and state.incident_id is not None
+                ):
+                    self._reset_incidents.add(state.incident_id)
+                    state.incident_id = None
+                return replace(state)
+
         if status != "ready" or not incident_id or not isinstance(reported_backup_url, str):
             return self.route_state(service_id)
 
@@ -247,14 +267,19 @@ class GatewayRouter:
         except ValueError:
             return self.route_state(service_id)
 
-        # Do not revert to backup if this exact incident is already on a verified primary awaiting reset.
-        current = self.route_state(service_id)
-        if (
-            current.role == "primary"
-            and current.incident_id == canonical_incident
-            and current.verified
-        ):
-            return current
+        # Skip backup switch if this service is rearming, already reset, or awaiting reset on primary.
+        with self._lock:
+            current = replace(self._routes[service_id])
+            if (
+                service_id in self._rearming
+                or canonical_incident in self._reset_incidents
+                or (
+                    current.role == "primary"
+                    and current.incident_id == canonical_incident
+                    and current.verified
+                )
+            ):
+                return current
 
         # Reject any unexpected, malformed, or wrong-service backup URL.
         expected_backup = _canonical_base_url(target.backup_url)
@@ -272,8 +297,19 @@ class GatewayRouter:
         ):
             return current
 
+        # Re-check under the lock so an approved /rearm that ran during verify_target is never undone.
         with self._lock:
             state = self._routes[service_id]
+            if (
+                service_id in self._rearming
+                or canonical_incident in self._reset_incidents
+                or (
+                    state.role == "primary"
+                    and state.incident_id == canonical_incident
+                    and state.verified
+                )
+            ):
+                return replace(state)
             state.incident_id = canonical_incident
             state.role = "backup"
             state.verified = True
@@ -315,9 +351,35 @@ class GatewayRouter:
         if service_id not in self._targets:
             raise UnknownServiceError(service_id)
 
+        with self._lock:
+            if service_id in self._rearming:
+                raise RearmRejected(f"Return is already in progress for '{service_id}'.")
+            self._rearming.add(service_id)
+
+        try:
+            return self._rearm_locked(service_id)
+        finally:
+            with self._lock:
+                self._rearming.discard(service_id)
+
+    def _rearm_locked(self, service_id: str) -> RouteState:
         target = self._targets[service_id]
         state = self.route_state(service_id)
         active_incident_id = state.incident_id
+
+        # If already on verified primary with a lingering incident_id, check if Control already reset.
+        if state.role == "primary" and state.verified and active_incident_id is not None:
+            ctrl_info = self._fetch_controller_service(service_id)
+            if (
+                ctrl_info is not None
+                and ctrl_info.get("status") == "primary"
+                and ctrl_info.get("incident_id") is None
+            ):
+                with self._lock:
+                    self._reset_incidents.add(active_incident_id)
+                    route = self._routes[service_id]
+                    route.incident_id = None
+                    return replace(route)
 
         # If Gateway hasn't switched yet (e.g. queued/failed incident), check Control for active ID.
         if active_incident_id is None:
@@ -384,6 +446,7 @@ class GatewayRouter:
         reset_status = self._post_controller_reset(service_id, active_incident_id)
         if reset_status == 204:
             with self._lock:
+                self._reset_incidents.add(active_incident_id)
                 route = self._routes[service_id]
                 route.incident_id = None
                 route.role = "primary"
@@ -465,7 +528,7 @@ class GatewayRouter:
             response = http.post(
                 url,
                 json=body,
-                timeout=self.config.request_timeout_seconds,
+                timeout=self.config.reset_timeout_seconds,
                 follow_redirects=False,
             )
             return response.status_code

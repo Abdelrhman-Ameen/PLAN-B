@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from gateway.api import create_app
 from gateway.router import (
     DEFAULT_GATEWAY_PORT,
+    DEFAULT_RESET_TIMEOUT_SECONDS,
     GatewayConfig,
     GatewayRouter,
     ServiceRouteTarget,
@@ -28,6 +29,7 @@ class FakeServiceServer:
         self.status_code: int = 200
         self.body: dict[str, Any] = {"service_id": service_id, "role": role}
         self.redirect_location: str | None = None
+        self.before_reply_hook: Callable[[str], None] | None = None
         ep = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -35,6 +37,8 @@ class FakeServiceServer:
                 if self.path not in ("/", "/health"):
                     self._reply(404, {"error": "not found"})
                     return
+                if ep.before_reply_hook is not None:
+                    ep.before_reply_hook(self.path)
                 if ep.redirect_location is not None:
                     self.send_response(302)
                     self.send_header("Location", ep.redirect_location)
@@ -152,6 +156,7 @@ class FakeControllerServer:
         }
         self.reset_requests: list[dict[str, Any]] = []
         self.reset_status_override: int | None = None
+        self.reset_hook: Callable[[str], None] | None = None
         self.route_verifier: Callable[[str], dict[str, Any]] | None = None
         ctrl = self
 
@@ -175,6 +180,9 @@ class FakeControllerServer:
                 length = int(self.headers.get("Content-Length", "0"))
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
                 ctrl.reset_requests.append({"service_id": service_id, "payload": payload})
+
+                if ctrl.reset_hook is not None:
+                    ctrl.reset_hook(service_id)
 
                 if ctrl.reset_status_override is not None:
                     self._reply(ctrl.reset_status_override, {"error": "simulated reset failure"})
@@ -530,3 +538,214 @@ def test_controller_reset_failure_keeps_incident_id_for_safe_retry(
     assert second.json()["incident_id"] is None
     assert len(env.controller.reset_requests) == 2
     assert env.controller.reset_requests[1]["payload"]["incident_id"] == incident_id
+
+
+def test_sync_service_in_flight_does_not_overwrite_approved_rearm(
+    env: GatewayTestEnv,
+) -> None:
+    """Reproduces PR #42 race: sync_service finishing during or after /rearm must never undo primary."""
+    incident_id = str(uuid4())
+    env.primaries["voice"].set_unavailable()
+    env.controller.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "status": "ready",
+        "backup_url": env.backups["voice"].url,
+        "error": None,
+    }
+    env.router.sync_service("voice")
+    assert env.client.get("/routes/voice").json()["role"] == "backup"
+
+    # Primary recovers and Monitor marks it return-eligible.
+    env.primaries["voice"].set_ok("voice", "primary")
+    env.monitor.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "accepted": True,
+        "return_healthy_streak": 5,
+        "return_eligible": True,
+    }
+
+    # Pause sync_service mid-flight inside backup /health verification.
+    entered_backup_check = threading.Event()
+    release_backup_check = threading.Event()
+
+    def pause_once(path: str) -> None:
+        if path == "/health" and not entered_backup_check.is_set():
+            entered_backup_check.set()
+            release_backup_check.wait(timeout=5.0)
+
+    env.backups["voice"].before_reply_hook = pause_once
+
+    sync_thread = threading.Thread(target=env.router.sync_service, args=("voice",), daemon=True)
+    sync_thread.start()
+    assert entered_backup_check.wait(timeout=2.0)
+
+    # While sync_service is mid-flight, let Controller release sync_service right BEFORE
+    # Controller checks GET /routes/voice — so sync_service races directly against /rearm!
+    def release_sync_during_reset(_service_id: str) -> None:
+        release_backup_check.set()
+        sync_thread.join(timeout=2.0)
+
+    env.controller.reset_hook = release_sync_during_reset
+
+    resp = env.client.post("/rearm/voice")
+    assert resp.status_code == 200
+    route = env.client.get("/routes/voice").json()
+    assert route["role"] == "primary"
+    assert route["verified"] is True
+    assert route["incident_id"] is None
+    assert env.client.get("/app/voice").json() == {"service_id": "voice", "role": "primary"}
+
+
+def test_reset_uses_longer_reset_timeout_than_normal_request_timeout(
+    env: GatewayTestEnv,
+) -> None:
+    """Reproduces PR #42/#43 reset timeout: POST /reset must use reset_timeout_seconds (65s default)."""
+    assert DEFAULT_RESET_TIMEOUT_SECONDS == 65.0
+
+    incident_id = str(uuid4())
+    # Rebuild router with tight normal timeout (0.25s) and generous reset timeout (1.5s).
+    config = GatewayConfig(
+        services=env.router.config.services,
+        controller_url=env.controller.url,
+        monitor_url=env.monitor.url,
+        request_timeout_seconds=0.25,
+        reset_timeout_seconds=1.5,
+    )
+    router = GatewayRouter(config)
+    app = create_app(router, run_background_loop=False)
+    client = TestClient(app)
+    env.controller.route_verifier = lambda svc: router.route_state(svc).to_dict()
+
+    env.primaries["voice"].set_unavailable()
+    env.controller.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "status": "ready",
+        "backup_url": env.backups["voice"].url,
+        "error": None,
+    }
+    router.sync_service("voice")
+
+    env.primaries["voice"].set_ok("voice", "primary")
+    env.monitor.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "accepted": True,
+        "return_healthy_streak": 5,
+        "return_eligible": True,
+    }
+
+    # Simulate Docker backup removal taking 0.45s (> 0.25s request timeout, < 1.5s reset timeout).
+    slow_done = threading.Event()
+    env.controller.reset_hook = lambda _svc: slow_done.wait(0.45)
+
+    resp = client.post("/rearm/voice")
+    assert resp.status_code == 200
+    assert resp.json()["role"] == "primary"
+    assert resp.json()["incident_id"] is None
+
+
+def test_sync_service_and_rearm_self_heal_stale_incident_if_controller_already_reset(
+    env: GatewayTestEnv,
+) -> None:
+    """If a 204 reply is lost after Control finished reset, Gateway clears the stale incident_id."""
+    incident_id = str(uuid4())
+    env.primaries["voice"].set_unavailable()
+    env.controller.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "status": "ready",
+        "backup_url": env.backups["voice"].url,
+        "error": None,
+    }
+    env.router.sync_service("voice")
+
+    env.primaries["voice"].set_ok("voice", "primary")
+    env.monitor.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "accepted": True,
+        "return_healthy_streak": 5,
+        "return_eligible": True,
+    }
+
+    # First rearm fails on Gateway side (503), leaving primary active with stale incident_id.
+    env.controller.reset_status_override = 503
+    assert env.client.post("/rearm/voice").status_code == 503
+    assert env.client.get("/routes/voice").json()["incident_id"] == incident_id
+
+    # Meanwhile Control actually completed reset and Monitor closed the incident!
+    env.controller.reset_status_override = None
+    env.controller.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": None,
+        "status": "primary",
+        "backup_url": None,
+        "error": None,
+    }
+    env.monitor.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": None,
+        "accepted": False,
+        "return_healthy_streak": 0,
+        "return_eligible": False,
+    }
+
+    # sync_service self-heals the stale incident_id automatically.
+    healed = env.router.sync_service("voice")
+    assert healed.role == "primary"
+    assert healed.verified is True
+    assert healed.incident_id is None
+
+
+def test_concurrent_rearm_for_same_service_rejected_with_409(
+    env: GatewayTestEnv,
+) -> None:
+    incident_id = str(uuid4())
+    env.primaries["voice"].set_unavailable()
+    env.controller.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "status": "ready",
+        "backup_url": env.backups["voice"].url,
+        "error": None,
+    }
+    env.router.sync_service("voice")
+
+    env.primaries["voice"].set_ok("voice", "primary")
+    env.monitor.services["voice"] = {
+        "service_id": "voice",
+        "incident_id": incident_id,
+        "accepted": True,
+        "return_healthy_streak": 5,
+        "return_eligible": True,
+    }
+
+    in_reset = threading.Event()
+    allow_reset_finish = threading.Event()
+
+    def hold_reset(_svc: str) -> None:
+        in_reset.set()
+        allow_reset_finish.wait(timeout=5.0)
+
+    env.controller.reset_hook = hold_reset
+
+    first_status: list[int] = []
+
+    def run_first() -> None:
+        r = env.client.post("/rearm/voice")
+        first_status.append(r.status_code)
+
+    t1 = threading.Thread(target=run_first, daemon=True)
+    t1.start()
+    assert in_reset.wait(timeout=2.0)
+
+    # Second concurrent /rearm/voice must be rejected immediately with 409.
+    second = env.client.post("/rearm/voice")
+    assert second.status_code == 409
+
+    allow_reset_finish.set()
+    t1.join(timeout=2.0)
+    assert first_status == [200]

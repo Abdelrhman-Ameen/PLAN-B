@@ -33,7 +33,8 @@ def check_idle(monitor):
     budget = get(CONTROL + "/budget")
     require(budget["reserved"] == {"cpu": 0, "ram_mib": 0} and not budget["queue"],
             "Controller has pending or reserved work")
-    require(get(CONTROL + "/services/voice")["status"] == "primary", "Voice is not idle")
+    state = get(CONTROL + "/services/voice")
+    require(state["status"] == "primary" and state["incident_id"] is None, "Voice is not idle")
     require(get(CLIENT) == {"service_id": "voice", "role": "primary"}, "Voice is not on Ramses")
     return budget
 
@@ -47,19 +48,42 @@ def watch_others(done):
     return checks
 
 
+def reset_complete(incident_id):
+    """Confirm a completed reset or allow a retry for the same verified return."""
+    state = get(CONTROL + "/services/voice")
+    route = get(GATEWAY + "/routes/voice")
+    require(route["verified"] and route["role"] == "primary", "Primary route is not verified")
+    if state["incident_id"] == incident_id:
+        require(route["incident_id"] == incident_id, "Gateway incident changed during reset")
+        return False
+
+    require(state["incident_id"] is None and state["status"] == "primary",
+            "Controller did not clear the original Voice incident")
+    require(route["incident_id"] in (None, incident_id), "Gateway incident changed during reset")
+    require(get(CLIENT) == {"service_id": "voice", "role": "primary"}, "Client is not serving primary Voice")
+    require(not backup_containers() and not serves("voice", "backup"), "Backup remained after reset")
+    budget = get(CONTROL + "/budget")
+    require(budget["reserved"] == {"cpu": 0, "ram_mib": 0} and not budget["queue"],
+            "Controller has pending or reserved work")
+    return True
+
+
 def rearm(trace, incident_id):
     for attempt in range(1, 4):
+        if attempt > 1:
+            time.sleep(3)
+            if reset_complete(incident_id):
+                trace.add("reset_confirmed", incident_id=incident_id)
+                return
         status, result = request(GATEWAY + "/rearm/voice", method="POST", timeout=75)
         trace.add("rearm", attempt=attempt, http=status, route=result)
         if status == 200:
             require(result["verified"] and result["role"] == "primary", "Return was not verified")
             return
-        route = get(GATEWAY + "/routes/voice")
-        require(status == 503 and route["incident_id"] == incident_id
-                and route["verified"] and route["role"] == "primary",
-                f"Rearm returned {status}: {result}")
-        # The controller may still be releasing the container after the gateway times out.
-        time.sleep(3)
+        require(status in (None, 503, 409), f"Rearm returned {status}: {result}")
+        if reset_complete(incident_id):
+            trace.add("reset_confirmed", incident_id=incident_id)
+            return
     raise DrillError("Could not confirm reset after three attempts")
 
 

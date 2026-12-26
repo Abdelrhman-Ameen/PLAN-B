@@ -2,6 +2,8 @@
 
 PLAN B is a university lab that simulates the loss of Ramses exchange. Internet, Voice, SMS and USSD are independent HTTP stand-ins. The lab measures how long clients lose service and how priority changes the recovery order.
 
+[Ramses disaster recovery report](docs/ramses-recovery-report.md)
+
 ## System architecture
 
 ```mermaid

@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from monitor.classifier import HealthClassifier
@@ -167,6 +168,23 @@ def lab() -> LocalLabFixtures:
         fixtures.stop_all()
 
 
+@pytest.fixture
+def timed_probes(lab: LocalLabFixtures):
+    """Provide deterministic probe latency while retaining real HTTP cases in other tests."""
+    clock = FakeClock()
+    endpoints = {endpoint.url: endpoint for endpoint in (
+        *lab.primaries.values(), lab.ramses_heartbeat, lab.backup_heartbeat,
+    )}
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        endpoint = endpoints[str(request.url)]
+        clock.advance(endpoint.delay_seconds)
+        return httpx.Response(endpoint.status_code, json=endpoint.body)
+
+    with httpx.Client(transport=httpx.MockTransport(reply), trust_env=False) as client:
+        yield client, clock
+
+
 def run_rounds(classifier: HealthClassifier, clock: FakeClock, count: int) -> list:
     """Execute `count` probe rounds spaced by the configured 2-second interval."""
     decisions = []
@@ -222,11 +240,11 @@ def test_single_primary_requires_three_consecutive_misses(lab: LocalLabFixtures)
     assert d3.active_alerts == ()
 
 
-def test_slow_200_raises_warning_and_resets_miss_count(lab: LocalLabFixtures) -> None:
+def test_slow_200_raises_warning_and_resets_miss_count(lab: LocalLabFixtures, timed_probes) -> None:
     clock = FakeClock()
-    # Shorten timeout/slow thresholds slightly so real HTTP latency runs fast.
     config = lab.build_config(probe_timeout_seconds=0.30, slow_threshold_seconds=0.10)
-    classifier = HealthClassifier(config, clock=clock)
+    client, latency_clock = timed_probes
+    classifier = HealthClassifier(config, clock=clock, client=client, latency_clock=latency_clock)
 
     # Two consecutive misses on voice.
     lab.primaries["voice"].set_unavailable()

@@ -16,7 +16,7 @@ from monitor.api import create_app
 from monitor.classifier import HealthClassifier
 from monitor.config import DEFAULT_MONITOR_PORT
 from monitor.notifier import IncidentReporter
-from tests.monitor.test_classifier import FakeClock, LocalLabFixtures
+from tests.monitor.test_classifier import FakeClock, LocalLabFixtures, timed_probes
 
 
 class FakeControllerServer:
@@ -340,6 +340,7 @@ def test_rearm_after_confirmed_reset_allows_fresh_incident_on_next_outage(
 def test_get_alerts_endpoint_publishes_shared_alert_fields_and_clears_on_recovery(
     lab: LocalLabFixtures,
     fake_controller: FakeControllerServer,
+    timed_probes,
 ) -> None:
     assert DEFAULT_MONITOR_PORT == 8001
 
@@ -351,6 +352,7 @@ def test_get_alerts_endpoint_publishes_shared_alert_fields_and_clears_on_recover
         probe_timeout_seconds=0.30,
         slow_threshold_seconds=0.10,
     )
+    reporter.classifier.client, reporter.classifier.latency_clock = timed_probes
     app = create_app(reporter, run_background_loop=False)
     client = TestClient(app)
 

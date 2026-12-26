@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import argparse
 import os
+import logging
+from contextlib import asynccontextmanager
+from threading import Lock
 from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from dashboard.backend import (
+    ALLOWLISTED_SERVICES,
     BackendActionError,
     DashboardBackend,
     FixtureBackend,
@@ -30,14 +34,43 @@ class StopRequest(BaseModel):
     confirmed: bool = False
 
 
+class ReturnRequest(StopRequest):
+    incident_id: str
+
+
 def create_app(backend: DashboardBackend) -> FastAPI:
     """Create the Operations Dashboard FastAPI app wired to a live or fixture backend."""
-    app = FastAPI(title="PLAN B Operations Dashboard")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            if isinstance(backend, LiveBackend):
+                backend.close()
+
+    app = FastAPI(title="PLAN B Operations Dashboard", lifespan=lifespan)
+    lock = Lock()
+    actions: dict[str, dict] = {}
+
+    def set_action(name: str, incident: str, state: str, message: str):
+        with lock:
+            actions[name] = dict(incident_id=incident, state=state, message=message)
+
+    def restore(name: str, incident: str):
+        try:
+            backend.restore(name, incident, lambda message: set_action(name, incident, "running", message))
+        except BackendActionError as exc:
+            set_action(name, incident, "error", exc.detail)
+        except Exception:
+            logging.exception("Return to Ramses failed for %s", name)
+            set_action(name, incident, "error", "Return failed. Check the service and Gateway logs.")
+        else:
+            set_action(name, incident, "done", "Back on Ramses. No backup reserved for this service.")
     app.state.backend = backend
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
-        return HTMLResponse(STATIC_HTML_PATH.read_text(encoding="utf-8"))
+        return HTMLResponse(STATIC_HTML_PATH.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -45,7 +78,29 @@ def create_app(backend: DashboardBackend) -> FastAPI:
 
     @app.get("/api/status")
     def api_status() -> dict[str, Any]:
-        return backend.snapshot()
+        snapshot = backend.snapshot()
+        with lock:
+            for svc in snapshot["services"]:
+                action = actions.get(svc["service_id"])
+                if action and (action["state"] == "running" or
+                               (action["state"] == "done" and svc["status"] == "primary") or
+                               action["incident_id"] == svc["incident_id"]):
+                    svc["return_action"] = action
+        return snapshot
+
+    @app.post("/api/return/{service_id}", status_code=202)
+    def request_return(service_id: str, request: ReturnRequest, tasks: BackgroundTasks):
+        if service_id not in ALLOWLISTED_SERVICES:
+            raise HTTPException(404, "Unknown service.")
+        if not request.confirmed or not request.incident_id.strip():
+            raise HTTPException(400, "Confirm the return for the current incident.")
+        with lock:
+            if actions.get(service_id, {}).get("state") == "running":
+                raise HTTPException(409, "Return already in progress.")
+            actions[service_id] = dict(incident_id=request.incident_id, state="running",
+                                       message="Checking the current incident")
+        tasks.add_task(restore, service_id, request.incident_id)
+        return {"service_id": service_id, "message": "Return requested. Follow progress on the service card."}
 
     @app.post("/api/stop/{service_id}")
     def api_stop(service_id: str, request: StopRequest) -> dict[str, Any]:
@@ -54,6 +109,10 @@ def create_app(backend: DashboardBackend) -> FastAPI:
                 400,
                 "Stop request was not confirmed. Confirm in the dialog before stopping a primary.",
             )
+        with lock:
+            if actions.get(service_id, {}).get("state") == "running":
+                raise HTTPException(409, "Return already in progress.")
+            actions.pop(service_id, None)
         try:
             return backend.stop_primary(service_id)
         except UnknownPrimaryError as exc:

@@ -29,4 +29,8 @@ If a step fails after the power cut, the drill stops its host Control processes,
 
 ## Completion evidence for #16
 
-The fixture and focused regression tests can run without VMs. The live evidence is a separate deliverable. Attach a successful, pinned full-VM trace after verifying the Voice and Internet integration inputs in [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13) and [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14). Include all four approved returns and the final zero-reservation snapshot.
+[The 26 December 2026 live trace](ramses-full-outage.jsonl) passed on two QEMU 10.2.1 guests in an isolated Ubuntu WSL2 lab using software emulation. Ramses used 2 vCPUs and 1536 MiB. Backup used 4 vCPUs and 3072 MiB. The Linux lab Gateway listened on `127.0.0.1:8080` while the Windows Apache service continued serving its own port 8080.
+
+The run used Controller and drill commit `4992270`, Monitor and Gateway from `main` at `51e439d`, QEMU at `559b291`, and the Docker deployment at `bf1401e`. The Monitor emitted one site alert and accepted four distinct incidents after the power cut. The Gateway served the verified Voice backup at the first budget, added Internet at the second, and added SMS and USSD at the third. All four approved returns succeeded on their first request, with the same client URLs verified back on their primaries. Docker recorded one backup creation per incident. No backup containers remained and the Controller reported `0 CPU / 0 MiB` reserved with an empty queue.
+
+The timestamps show when each stage was verified. They do not represent a continuous client-interruption benchmark. The separate Voice and Internet integration traces are tracked in [#13](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/13) and [#14](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/14).

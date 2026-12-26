@@ -120,7 +120,7 @@ Disks, the generated SSH key and logs stay in `.lab/`, which Git ignores. Guests
 ## Tests
 
 ```sh
-python -m pytest -q tests/test_qemu_lab.py tests/test_qemu_network_smoke.py tests/test_qemu_internet_drill.py
+python -m pytest -q tests/test_qemu_lab.py tests/test_qemu_network_smoke.py tests/test_qemu_internet_drill.py tests/test_qemu_internet_auto_drill.py
 ```
 
 These need no VM.

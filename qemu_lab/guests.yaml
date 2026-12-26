@@ -1,0 +1,26 @@
+image:
+  url: "https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2"
+  sha512: "95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42"
+guests:
+  ramses:
+    vcpus: 4
+    ram_mib: 3072
+    disk_gib: 12
+    mac: "52:54:00:50:4c:01"
+    subnet: "192.168.51.0/24"
+    address: "192.168.51.10"
+    ssh_port: 2201
+    qmp_port: 4401
+    # heartbeat, voice, internet, sms, ussd, fault adapter
+    forwards: [9000, 9001, 9002, 9003, 9004, 8103]
+  backup:
+    vcpus: 4
+    ram_mib: 3072
+    disk_gib: 12
+    mac: "52:54:00:50:4c:02"
+    subnet: "192.168.52.0/24"
+    address: "192.168.52.10"
+    ssh_port: 2202
+    qmp_port: 4402
+    # heartbeat, voice, internet, sms, ussd, Docker worker
+    forwards: [9100, 9101, 9102, 9103, 9104, 8101]

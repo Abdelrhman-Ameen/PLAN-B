@@ -1,0 +1,13 @@
+{"at": "2026-12-26T07:05:24.637+00:00", "elapsed_s": 0.0, "event": "versions", "controller": "a787597", "monitor": "f757700"}
+{"at": "2026-12-26T07:05:32.727+00:00", "elapsed_s": 8.091, "event": "control_ready", "client_url": "http://127.0.0.1:8080/app/internet", "budget": {"cpu": 1, "ram_mib": 1024}}
+{"at": "2026-12-26T07:05:37.370+00:00", "elapsed_s": 12.734, "event": "primary_stopped"}
+{"at": "2026-12-26T07:05:44.911+00:00", "elapsed_s": 20.275, "event": "incident_accepted", "incident_id": "944010da-e574-451e-9764-59558f8c4332", "service_id": "internet"}
+{"at": "2026-12-26T07:06:01.862+00:00", "elapsed_s": 37.225, "event": "controller_result", "service_id": "internet", "incident_id": "944010da-e574-451e-9764-59558f8c4332", "status": "ready", "backup_url": "http://127.0.0.1:9102", "error": null, "queued_at": "2026-12-26T07:05:44.800069Z", "started_at": "2026-12-26T07:05:49.854898Z", "finished_at": "2026-12-26T07:06:01.613535Z"}
+{"at": "2026-12-26T07:06:10.297+00:00", "elapsed_s": 44.454, "event": "client_on_backup", "containers": ["planb-internet-backup 345c59ff3ab3"], "reserved": {"cpu": 1, "ram_mib": 1024}}
+{"at": "2026-12-26T07:06:31.393+00:00", "elapsed_s": 65.551, "event": "primary_restored"}
+{"at": "2026-12-26T07:06:47.530+00:00", "elapsed_s": 81.687, "event": "return_eligible"}
+{"at": "2026-12-26T07:06:50.290+00:00", "elapsed_s": 84.448, "event": "return_approved", "http": 200, "seconds": 2.76, "result": {"service_id": "internet", "incident_id": null, "role": "primary", "verified": true, "target_url": "http://127.0.0.1:9002"}}
+{"at": "2026-12-26T07:06:55.278+00:00", "elapsed_s": 89.436, "event": "capacity_released", "reserved": {"cpu": 0, "ram_mib": 0}}
+{"at": "2026-12-26T07:06:55.278+00:00", "elapsed_s": 89.436, "event": "client", "requests": 97, "changes": [{"answer": "primary", "at_s": 0.347}, {"answer": "unavailable", "at_s": 4.888}, {"answer": "backup", "at_s": 31.576}, {"answer": "primary", "at_s": 76.119}]}
+{"at": "2026-12-26T07:06:55.300+00:00", "elapsed_s": 89.457, "event": "other_services", "checks": 243, "misses": 0}
+{"at": "2026-12-26T07:06:55.363+00:00", "elapsed_s": 89.521, "event": "passed"}

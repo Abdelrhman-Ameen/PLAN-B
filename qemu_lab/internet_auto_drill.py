@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from qemu_lab import deploy, lab
-from qemu_lab.control import CONTROLLER_URL, GATEWAY_URL, MONITOR_URL, Control, export
+from qemu_lab.control import CONTROLLER_URL, GATEWAY_URL, MONITOR_URL, Control, add_refs, export
 from qemu_lab.internet_drill import (
     FAULT_URL, OTHERS, SERVICE, DrillError, Trace, Watch,
     backup_containers, cleanup_failed_drill, require, wait_until,
@@ -222,8 +222,7 @@ def main():
     parser = argparse.ArgumentParser(prog="python -m qemu_lab.internet_auto_drill", description=__doc__)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     parser.add_argument("--trace", type=Path, default=lab.lab_dir() / "drills" / f"internet-auto-{stamp}.jsonl")
-    parser.add_argument("--controller-ref", default="origin/orchestrator", help="default: %(default)s")
-    parser.add_argument("--monitor-ref", default="origin/main", help="Monitor and Gateway; default: %(default)s")
+    add_refs(parser)
     args = parser.parse_args()
     try:
         folder, commits = export(args.controller_ref, args.monitor_ref)

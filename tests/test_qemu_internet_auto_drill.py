@@ -227,3 +227,38 @@ def test_control_reports_a_program_that_exits(tmp_path, monkeypatch):
     with pytest.raises(lab.LabError, match="orchestrator.api did not start"):
         runner.__enter__()
     assert runner.processes == []
+
+
+def run_control(monkeypatch, tmp_path, exit_code, on_sleep):
+    class Program:
+        def poll(self):
+            return exit_code
+
+    class Running:
+        processes = [Program()]
+        stopped = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            Running.stopped = True
+
+    monkeypatch.setattr(control, "export", lambda *refs: (tmp_path, {"controller": "a", "monitor": "b"}))
+    monkeypatch.setattr(control, "Control", lambda folder: Running())
+    monkeypatch.setattr(control.time, "sleep", on_sleep)
+    monkeypatch.setattr("sys.argv", ["control"])
+    return control.main(), Running.stopped
+
+
+def test_ctrl_c_stops_control(tmp_path, monkeypatch, capsys):
+    def interrupt(seconds):
+        raise KeyboardInterrupt
+
+    assert run_control(monkeypatch, tmp_path, None, interrupt) == (0, True)
+    assert "Control is ready" in capsys.readouterr().out
+
+
+def test_control_ends_when_a_program_stops(tmp_path, monkeypatch, capsys):
+    assert run_control(monkeypatch, tmp_path, 1, lambda seconds: None) == (1, True)
+    assert "A Control program stopped" in capsys.readouterr().err

@@ -2,16 +2,9 @@
 
 This takes you from an empty lab to a full Ramses outage, recovery and cleanup. Run the steps in order.
 
-**Draft.** The Monitor and Gateway do not exist yet, so some steps use manual stand-ins:
+You cut the power to Ramses, raise the recovery budget and approve each return. The Monitor, Controller and Gateway do the rest.
 
-| Step | Now | Final version needs |
-| --- | --- | --- |
-| Detect the outage | You send the incidents (step 5) | Monitor, [#5](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/5) |
-| Clients keep one URL | You check backup ports directly (step 6) | Gateway, [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9) |
-| Approve the return, then free capacity | You release the backups directly (step 8) | Gateway, [#9](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/9) |
-| Rehearsal log | Not recorded | Full outage drill, [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16) |
-
-The steps below were followed once, from clean guest disks, on 25 December 2026. That was a check of this draft by its author's tooling on one Windows host without KVM and with reduced guest RAM. It is not the team rehearsal, and nobody else has repeated it yet.
+Completed rehearsals are in the [rehearsal log](#rehearsal-log).
 
 ## What this lab can and cannot show
 
@@ -33,13 +26,7 @@ python -m pip install pyyaml fastapi uvicorn httpx
 git fetch origin
 ```
 
-Until all tracks are merged into `main`, the Controller needs its own checkout next to this one:
-
-```sh
-git worktree add --detach ../PLAN-B-control origin/orchestrator
-```
-
-If that folder already exists, update it with `git -C ../PLAN-B-control checkout --detach origin/orchestrator`.
+Control is read from the `orchestrator` and `main` branches when it starts, so you do not need to check them out.
 
 ## 2. Boot the guests
 
@@ -75,27 +62,30 @@ You should see one image. To search for or pull other images, see the [image gui
 
 ## 4. Start Control and check health
 
-In a second terminal, from the repository root, start the Controller and leave it running:
+In a second terminal, from the repository root, start the Controller, Gateway and Monitor, and leave them running:
 
 ```sh
-cd ../PLAN-B-control && python -m orchestrator.api
+python -m qemu_lab.control
 ```
+
+Wait for `Control is ready`. Do not start it before the primaries are up, or the Monitor reports an outage.
 
 Back in the first terminal, check everything before the drill:
 
 ```sh
 python -m qemu_lab.lab status ramses backup
-for port in 9000 9001 9002 9003 9004 9100; do curl -sS -m 3 http://127.0.0.1:$port/health; echo; done
+for service in voice internet sms ussd; do curl -sS http://127.0.0.1:8080/app/$service; echo; done
 curl -sS http://127.0.0.1:8000/budget; echo
+curl -sS http://127.0.0.1:8001/alerts; echo
 python -m qemu_lab.lab ssh backup docker ps --all --filter label=planb.worker=docker
 ```
 
 Continue only if:
 
 - Both guests show `vm running, heartbeat ok`.
-- Ports 9001 to 9004 return Voice, Internet, SMS and USSD, each with `"role": "primary"`.
-- Ports 9000 and 9100 return `ramses` and `backup`.
+- The four client URLs on port 8080 return Voice, Internet, SMS and USSD, each with `"role":"primary"`.
 - The budget is 1 CPU and 1024 MiB, with nothing reserved or queued.
+- There are no alerts, except possibly `SLOW_RESPONSE`, which is only a warning.
 - No backup container is listed.
 
 ## 5. Cut the power to Ramses
@@ -105,24 +95,19 @@ python -m qemu_lab.lab stop ramses --force
 python -m qemu_lab.lab status ramses backup
 ```
 
-Ramses should be `off` and Backup still `running, heartbeat ok`. Ports 9000 to 9004 no longer answer.
-
-**Stand-in for the Monitor:** send one incident per service. The files keep the incident IDs, which you need for cleanup.
+Ramses should be `off` and Backup still `running, heartbeat ok`. After about 20 seconds, check what the Monitor saw:
 
 ```sh
-mkdir -p .lab/incidents
-for service in ussd sms internet voice; do
-  id=$(python -c "import uuid; print(uuid.uuid4())")
-  echo "{\"incident_id\":\"$id\",\"service_id\":\"$service\"}" > .lab/incidents/$service.json
-  curl -sS -X POST http://127.0.0.1:8000/incidents -H "Content-Type: application/json" -d @.lab/incidents/$service.json; echo
-done
+sleep 20
+curl -sS http://127.0.0.1:8001/alerts; echo
+for service in voice internet sms ussd; do curl -sS http://127.0.0.1:8001/services/$service; echo; done
 ```
 
-They are sent lowest priority first on purpose, to show that the Controller reorders them.
+Expect one `SITE_UNREACHABLE` alert for `ramses`, and one incident per service with `"accepted":true`. If they are not there yet, wait a few seconds and repeat.
 
 ## 6. Recover within the capacity limit
 
-The Controller collects incidents for 5 seconds, then starts as many as fit. Allow up to 30 seconds for each backup to start. Check progress with:
+The Controller collects incidents for 5 seconds, then starts as many as fit, in priority order. Allow up to 30 seconds for each backup to start. Check progress with:
 
 ```sh
 for service in voice internet sms ussd; do curl -sS http://127.0.0.1:8000/services/$service; echo; done
@@ -142,15 +127,15 @@ When Internet is `ready`, raise it again to start SMS and USSD:
 curl -sS -X PUT http://127.0.0.1:8000/budget -H "Content-Type: application/json" -d '{"cpu":4,"ram_mib":2048}'; echo
 ```
 
-When all four are `ready`, check the backups:
+When all four are `ready`, check the same client URLs as before:
 
 ```sh
-for port in 9101 9102 9103 9104; do curl -sS -m 3 http://127.0.0.1:$port/health; echo; done
+for service in voice internet sms ussd; do curl -sS http://127.0.0.1:8080/app/$service; echo; done
 ```
 
-Each should return its own service with `"role": "backup"`.
+Each should now return its own service with `"role":"backup"`.
 
-If a service shows `failed`, read its `error` field and see [Problems](#problems). Its capacity stays reserved until cleanup.
+If a service shows `failed`, read its `error` field and see [Problems](#problems). Its capacity stays reserved until step 8.
 
 ## 7. Restore Ramses
 
@@ -160,31 +145,34 @@ python -m qemu_lab.lab wait ramses
 python -m qemu_lab.deploy ramses --skip-build
 ```
 
-The last command is needed because the primaries do not start at boot. Then check that all four are healthy five times in a row:
+The last command is needed because the primaries do not start at boot. Clients stay on the backups until you approve the return, so there is no rush.
+
+## 8. Approve the return and clean up
+
+A service can return after five healthy checks in a row. Repeat this until all four show `"return_eligible":true`:
 
 ```sh
-for check in 1 2 3 4 5; do
-  for port in 9001 9002 9003 9004; do curl -sS -m 3 http://127.0.0.1:$port/health; echo; done
-  sleep 2
-done
+for service in voice internet sms ussd; do curl -sS http://127.0.0.1:8001/services/$service; echo; done
 ```
 
-Do not continue until every reply shows `"role": "primary"`. The backups are still serving, so there is no rush.
-
-## 8. Return and clean up
-
-**Stand-in for the approved return:** the Controller frees capacity only after the Gateway confirms the primary route, so `POST /reset` returns an error for now. Instead, stop the Controller with `Ctrl+C` in its terminal, which clears its in-memory state, and release each backup with its original incident:
+Approve each return. The Gateway moves the clients first, then the Controller removes the backup and frees its capacity:
 
 ```sh
-for service in voice internet sms ussd; do
-  curl -sS -o /dev/null -w "$service %{http_code}\n" -X POST http://127.0.0.1:8101/release -H "Content-Type: application/json" -d @.lab/incidents/$service.json
-done
+for service in voice internet sms ussd; do curl -sS -w ' %{http_code}\n' -X POST http://127.0.0.1:8080/rearm/$service; done
+```
+
+Each should return 200 with `"role":"primary"`. Then confirm that nothing is left over:
+
+```sh
+for service in voice internet sms ussd; do curl -sS http://127.0.0.1:8080/app/$service; echo; done
+curl -sS http://127.0.0.1:8000/budget; echo
+curl -sS http://127.0.0.1:8001/alerts; echo
 python -m qemu_lab.lab ssh backup docker ps --all --filter label=planb.worker=docker
 ```
 
-Each release should return 204, and no backup container should be listed. It is safe to repeat.
+All four clients are on their primaries, nothing is reserved or queued, `SITE_UNREACHABLE` is gone, and no backup container is listed.
 
-Shut the guests down:
+**Stop Control first,** with `Ctrl+C` in its terminal. Otherwise the Monitor treats the shutdown as a new outage. Then shut the guests down:
 
 ```sh
 python -m qemu_lab.lab stop ramses backup
@@ -206,14 +194,57 @@ python -m qemu_lab.lab destroy ramses backup --yes
 | `Host ports already in use` | The message lists the ports. Find the program with `ss -ltnp` (Linux) or `netstat -ano` (Windows) and stop it. |
 | Ports 9000 to 9004 in use | Usually the local Compose fixture: run `docker compose --profile local down`. |
 | Port 9101 in use | Usually the manual Voice demo: run `docker stop planb-voice-demo`. |
-| Port 8000 in use | Another Controller is running. Stop it before starting a new one. |
+| `Stop the program using port 8000` (or 8001, 8080) | Control is already running, in another terminal or as a drill. Stop that one first. |
 | A connection opens, then closes with no reply | The guest is up but that service is not running. Run `deploy` again for that guest. |
 | `heartbeat no answer` on a running guest | It may still be booting. Otherwise read `python -m qemu_lab.lab ssh backup sudo journalctl -u planb-heartbeat`. |
 | A service is `failed` | Read the worker's log: `python -m qemu_lab.lab ssh backup sudo journalctl -u planb-worker -n 50`. |
-| Release returns 409 | The backup belongs to a different incident. Use its original file from `.lab/incidents`. |
-| Incident files are lost and a backup remains | Restart from step 2 with a clean backup guest: stop it, `destroy backup --yes`, then `create backup`. |
+| A return gives 409 | That service is not eligible yet. Wait for `"return_eligible":true` and approve it again. |
+| A return gives 503 | Check `http://127.0.0.1:8000/services/<service>`. If it shows `primary` with no incident, the return finished and only the reply was late, so continue. Otherwise approve it again. |
+| Control stopped during the drill | Its state is only in memory. Follow [Recover from a lost Control](#recover-from-a-lost-control). |
 | `wait` times out | Read `.lab/<guest>/serial.log`. Without KVM, the first boot is much slower. |
+
+### Recover from a lost Control
+
+With Control stopped, restore Ramses (step 7) and check that all four primaries answer:
+
+```sh
+for port in 9001 9002 9003 9004; do curl -sS -m 3 http://127.0.0.1:$port/health; echo; done
+```
+
+Then remove every recovery container from the backup guest. This is a shortcut for a lost Control only, because it skips the incident check that a normal return makes:
+
+```sh
+python -m qemu_lab.lab ssh backup "docker ps --all --quiet --filter label=planb.worker=docker | xargs -r docker rm --force"
+```
+
+Start Control again with step 4.
 
 ## Rehearsal log
 
-Not recorded yet. It waits for the full outage drill in [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16). Each entry should give the date, operator, host, guest sizes, commit of each track, result of each step, and anything that differed from this runbook.
+Add an entry for each rehearsal. **No teammate has repeated the drill yet.** The full outage evidence belongs to [#16](https://github.com/Abdelrhman-Ameen/PLAN-B/issues/16).
+
+### 26 December 2026: author rehearsal
+
+- **Operator:** the QEMU track's author, with Claude Code running the commands in this file.
+- **Host:** Windows 10, QEMU in software emulation (no KVM).
+- **Guests:** both deleted and created again first. Ramses had 1024 MiB and Backup 2048 MiB, less than the standard 3072 MiB.
+- **Versions:** Docker track `bf1401e`, Controller `a787597`, Monitor and Gateway `f757700`.
+
+| Step | Result |
+| --- | --- |
+| 2. Boot the guests | Ready after 4 min 21 s, including first-boot setup |
+| 3. Prepare the image and services | 1 min 5 s, image cached in Backup |
+| 4. Start Control and check health | Four primaries, nothing reserved, no alerts, no backups |
+| 5. Cut the power to Ramses | One `SITE_UNREACHABLE` alert and four accepted incidents. Backup stayed up |
+| 6. Budget 1 CPU, 1024 MiB | Voice ready 7.3 s after it started. The others stayed queued |
+| 6. Budget 2 CPU, 2048 MiB | Internet ready after 6.9 s |
+| 6. Budget 4 CPU, 2048 MiB | SMS and USSD ready after 6.7 s and 6.9 s. All four client URLs served backups |
+| 7. Restore Ramses | About 1 min. Clients stayed on the backups |
+| 8. Approve the return | Four returns, all 200, 8 s in total. Nothing reserved, no backup left |
+| 8. Shut down | Control stopped with its ports free, both guests off |
+
+**Differences from the text:** step 5 then said to wait 10 seconds, which was too short, so the check was repeated a few seconds later. The text now says 20.
+
+**Also checked:** deleting both guests, a busy port 9002, a second Control refused while the first ran, stopping Control with `Ctrl+C`, and the lost-Control cleanup with one leftover backup.
+
+**Not seen:** a 503 from an approved return. That advice comes from reading the code.

@@ -12,6 +12,10 @@ DEFAULT_PROBE_INTERVAL_SECONDS = 2.0
 DEFAULT_PROBE_TIMEOUT_SECONDS = 1.0
 DEFAULT_SLOW_THRESHOLD_SECONDS = 0.5
 DEFAULT_FAILURE_THRESHOLD = 3
+DEFAULT_RETURN_HEALTHY_THRESHOLD = 5
+DEFAULT_CONTROLLER_URL = "http://127.0.0.1:8000"
+DEFAULT_CONTROLLER_TIMEOUT_SECONDS = 2.0
+DEFAULT_MONITOR_PORT = 8001
 
 DEFAULT_HEARTBEAT_PORTS = {
     "ramses": 9000,
@@ -53,6 +57,9 @@ class MonitorConfig:
     probe_timeout_seconds: float = DEFAULT_PROBE_TIMEOUT_SECONDS
     slow_threshold_seconds: float = DEFAULT_SLOW_THRESHOLD_SECONDS
     failure_threshold: int = DEFAULT_FAILURE_THRESHOLD
+    return_healthy_threshold: int = DEFAULT_RETURN_HEALTHY_THRESHOLD
+    controller_url: str = DEFAULT_CONTROLLER_URL
+    controller_timeout_seconds: float = DEFAULT_CONTROLLER_TIMEOUT_SECONDS
 
     def __post_init__(self) -> None:
         if not self.primaries:
@@ -67,6 +74,10 @@ class MonitorConfig:
             )
         if self.failure_threshold < 1:
             raise ValueError("failure_threshold must be at least 1.")
+        if self.return_healthy_threshold < 1:
+            raise ValueError("return_healthy_threshold must be at least 1.")
+        if self.controller_timeout_seconds <= 0:
+            raise ValueError("controller_timeout_seconds must be positive.")
 
 
 def default_config(host: str = DEFAULT_HOST) -> MonitorConfig:

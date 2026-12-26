@@ -1,0 +1,11 @@
+batch_seconds: 5
+budget: {cpu: 1, ram_mib: 1024}
+workload_ceiling: {cpu: 4, ram_mib: 2048}
+heartbeat_ports: {ramses: 9000, backup: 9100}
+worker_url: "http://127.0.0.1:8101"
+primary_fault_url: "http://127.0.0.1:8103"
+services:
+  voice:    {runtime: docker, priority: 1, cpu: 1, ram_mib: 512,  primary_port: 9001, backup_port: 9101, image: "planb/demo:v1"}
+  internet: {runtime: docker, priority: 2, cpu: 1, ram_mib: 1024, primary_port: 9002, backup_port: 9102, image: "planb/demo:v1"}
+  sms:      {runtime: docker, priority: 3, cpu: 1, ram_mib: 256,  primary_port: 9003, backup_port: 9103, image: "planb/demo:v1"}
+  ussd:     {runtime: docker, priority: 4, cpu: 1, ram_mib: 256,  primary_port: 9004, backup_port: 9104, image: "planb/demo:v1"}

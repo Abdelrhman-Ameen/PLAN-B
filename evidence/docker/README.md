@@ -52,7 +52,9 @@ For the separate worktrees used in the recorded run, run this from the lab check
 python -c "import runpy; runpy.run_path('../PLAN-B/tests/integration/docker_smoke.py', run_name='__main__')" --monitor-port 8002
 ```
 
-The drill writes a timestamped trace under `.lab/drills/`. It checks both heartbeats, all primaries, an empty queue and zero reservations before stopping Voice. Monitor creates the incident. The test verifies the backup through the same client URL and checks Internet, SMS and USSD throughout the drill. It restores Voice, waits for five healthy samples and sends the operator rearm request. If reset times out after a verified return, the script retries only for the same incident. It confirms that the backup is gone and capacity is free.
+The drill writes a timestamped trace under `.lab/drills/`. It checks both heartbeats, all primaries, an empty queue and zero reservations before stopping Voice. Monitor creates the incident. The test verifies the backup through the same client URL and checks Internet, SMS and USSD throughout the drill. It restores Voice, waits for five healthy samples and sends the operator rearm request. After a timeout, 503 or 409, the script retries only if the same incident is still active and eligible. A reset that completes in the background passes once the incident and route are cleared, the client serves the verified primary, the backup is gone and capacity is free.
+
+From the assembled checkout, run the rearm regression tests with `python -m pytest -q tests/integration/test_docker_smoke.py`.
 
 ## Recorded result
 

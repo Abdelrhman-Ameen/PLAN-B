@@ -40,3 +40,7 @@ python -m orchestrator.cli set-budget 2 2048
 After the gateway has verified traffic back on the primary, it sends the original incident payload to `POST /reset/voice`. The Controller checks the matching gateway route and both primary health and identity. A queued reset only cancels the pending incident. A recovery that was admitted requires a worker release response of 204. An unsuccessful release keeps the reservation and appears in the service's `error`. Resend the same incident to retry. Any repeated successful reset returns 204 without issuing a second release.
 
 The fake worker above demonstrates dispatch only. The regression tests simulate gateway verification, primary endpoints and worker release. See the [shared API contract](../docs/operations.md#shared-contract).
+
+## Ramses site outage drill
+
+See the [site outage drill and evidence](../evidence/priority/README.md) for the scheduler fixture and the live two-guest procedure.

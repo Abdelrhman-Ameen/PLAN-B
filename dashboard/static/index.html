@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PLAN B · Ramses Operations Dashboard</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-alt: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #2ea043;
+      --yellow: #d29922;
+      --red: #f85149;
+      --blue: #388bfd;
+      --purple: #a371f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    .container { max-width: 1180px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    h1 { font-size: 1.45rem; font-weight: 700; letter-spacing: 0.01em; }
+    .subtitle { color: var(--muted); font-size: 0.88rem; }
+    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+    .badge-live { border-color: var(--green); color: #56d364; }
+    .badge-fixture { border-color: var(--purple); color: #d2a8ff; }
+    .badge-primary { border-color: var(--green); color: #56d364; }
+    .badge-backup, .badge-ready { border-color: var(--yellow); color: #e3b341; }
+    .badge-queued, .badge-starting { border-color: var(--blue); color: #79c0ff; }
+    .badge-failed, .badge-unavailable { border-color: var(--red); color: #ff7b72; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    button:hover:not(:disabled) { border-color: var(--muted); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-danger {
+      background: rgba(248, 81, 73, 0.14);
+      border-color: var(--red);
+      color: #ff7b72;
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(248, 81, 73, 0.25);
+    }
+    .btn-primary {
+      background: rgba(56, 139, 253, 0.16);
+      border-color: var(--blue);
+      color: #79c0ff;
+    }
+    .banner {
+      display: none;
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+      border: 1px solid;
+    }
+    .banner.visible { display: block; }
+    .banner-error {
+      background: rgba(248, 81, 73, 0.12);
+      border-color: var(--red);
+      color: #ffa198;
+    }
+    .banner-info {
+      background: rgba(56, 139, 253, 0.12);
+      border-color: var(--blue);
+      color: #a5d6ff;
+    }
+    .section-title {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+    .services-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .service-name { font-size: 1.1rem; font-weight: 700; text-transform: uppercase; }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      gap: 8px;
+    }
+    .kv .k { color: var(--muted); }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.78rem;
+      word-break: break-all;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .bar-wrap { margin-bottom: 12px; }
+    .bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      margin-bottom: 5px;
+    }
+    .bar-track {
+      height: 10px;
+      background: var(--surface-alt);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--blue);
+      transition: width 0.25s ease;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .alert-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(210, 153, 34, 0.12);
+      border: 1px solid var(--yellow);
+      margin-bottom: 8px;
+      font-size: 0.85rem;
+    }
+    .alert-item.alert-critical {
+      background: rgba(248, 81, 73, 0.14);
+      border-color: var(--red);
+    }
+    .empty-state { color: var(--muted); font-size: 0.88rem; padding: 8px 0; }
+    /* Confirmation modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 440px;
+      width: 100%;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal h2 { font-size: 1.1rem; }
+    .modal p { color: var(--muted); font-size: 0.92rem; }
+    .modal strong { color: var(--text); }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>PLAN B · Ramses Operations Dashboard</h1>
+        <div class="subtitle">Live service status, active Gateway routes, backup reservations, alerts, and fault controls</div>
+      </div>
+      <div class="controls">
+        <span id="mode-badge" class="badge">loading</span>
+        <span id="updated-at" class="subtitle mono">--</span>
+        <button id="refresh-btn" class="btn-primary" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <div id="action-banner" class="banner banner-info" role="status"></div>
+    <div id="error-banner" class="banner banner-error" role="alert"></div>
+
+    <div class="section-title">Ramses Services (Voice, Internet, SMS, USSD)</div>
+    <div id="services-grid" class="services-grid"></div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="section-title">Backup Capacity &amp; Recovery Queue</div>
+        <div class="bar-wrap">
+          <div class="bar-label">
+            <span>CPU Reservations</span>
+            <span id="cpu-text" class="mono">0 / 0 CPU</span>
+          </div>
+          <div class="bar-track"><div id="cpu-bar" class="bar-fill" style="width: 0%"></div></div>
+        </div>
+        <div class="bar-wrap">
+          <div class="bar-label">
+            <span>RAM Reservations</span>
+            <span id="ram-text" class="mono">0 / 0 MiB</span>
+          </div>
+          <div class="bar-track"><div id="ram-bar" class="bar-fill" style="width: 0%"></div></div>
+        </div>
+        <div id="queue-container"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Active Alerts &amp; Heartbeat Warnings</div>
+        <div id="alerts-container"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm / Cancel Modal for stopping one allowlisted Ramses primary -->
+  <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <h2 id="modal-title">Confirm Primary Stop</h2>
+      <p id="modal-message"></p>
+      <div class="modal-actions">
+        <button id="modal-cancel-btn" type="button">Cancel</button>
+        <button id="modal-confirm-btn" class="btn-danger" type="button">Confirm Stop</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const servicesGrid = document.getElementById("services-grid");
+    const modeBadge = document.getElementById("mode-badge");
+    const updatedAt = document.getElementById("updated-at");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const errorBanner = document.getElementById("error-banner");
+    const actionBanner = document.getElementById("action-banner");
+    const cpuText = document.getElementById("cpu-text");
+    const cpuBar = document.getElementById("cpu-bar");
+    const ramText = document.getElementById("ram-text");
+    const ramBar = document.getElementById("ram-bar");
+    const queueContainer = document.getElementById("queue-container");
+    const alertsContainer = document.getElementById("alerts-container");
+
+    const confirmModal = document.getElementById("confirm-modal");
+    const modalMessage = document.getElementById("modal-message");
+    const modalCancelBtn = document.getElementById("modal-cancel-btn");
+    const modalConfirmBtn = document.getElementById("modal-confirm-btn");
+
+    let latestSnapshot = null;
+    let pendingStopService = null;
+    let actionError = null;
+    let waitingForChange = null; // { serviceId, previousStatus, attemptsLeft }
+
+    function escapeHtml(text) {
+      return String(text ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function badgeClass(value) {
+      const v = String(value || "").toLowerCase();
+      if (v === "primary") return "badge-primary";
+      if (v === "backup" || v === "ready") return "badge-ready";
+      if (v === "queued" || v === "starting") return "badge-queued";
+      return "badge-failed";
+    }
+
+    function showActionMessage(msg) {
+      if (!msg) {
+        actionBanner.classList.remove("visible");
+        actionBanner.textContent = "";
+        return;
+      }
+      actionBanner.textContent = msg;
+      actionBanner.classList.add("visible");
+    }
+
+    function renderErrors(snapshotErrors) {
+      const all = [];
+      if (actionError) all.push(actionError);
+      for (const err of snapshotErrors || []) all.push(err);
+      if (all.length === 0) {
+        errorBanner.classList.remove("visible");
+        errorBanner.innerHTML = "";
+        return;
+      }
+      errorBanner.innerHTML = "<strong>Backend / Action Errors:</strong><br/>" +
+        all.map(e => "• " + escapeHtml(e)).join("<br/>");
+      errorBanner.classList.add("visible");
+    }
+
+    function renderSnapshot(data) {
+      latestSnapshot = data;
+      modeBadge.textContent = data.mode || "unknown";
+      modeBadge.className = "badge " + (data.mode === "fixture" ? "badge-fixture" : "badge-live");
+      updatedAt.textContent = "Updated: " + (data.fetched_at || "--");
+
+      renderErrors(data.errors);
+
+      // Render all 4 service cards
+      servicesGrid.innerHTML = (data.services || []).map(svc => `
+        <div class="card" data-service-id="${escapeHtml(svc.service_id)}">
+          <div class="card-header">
+            <span class="service-name">${escapeHtml(svc.service_id)}</span>
+            <span class="badge ${badgeClass(svc.status)}">${escapeHtml(svc.status)}</span>
+          </div>
+          <div class="kv"><span class="k">Priority / Size</span><span>P${escapeHtml(svc.priority)} · ${escapeHtml(svc.cpu)} CPU · ${escapeHtml(svc.ram_mib)} MiB</span></div>
+          <div class="kv">
+            <span class="k">Gateway Route</span>
+            <span class="badge ${badgeClass(svc.route_role)}">${escapeHtml(svc.route_role)}${svc.route_verified ? " ✓" : ""}</span>
+          </div>
+          <div class="kv"><span class="k">Target URL</span><span class="mono">${escapeHtml(svc.target_url || "--")}</span></div>
+          <div class="kv"><span class="k">Incident ID</span><span class="mono">${escapeHtml(svc.incident_id || "none")}</span></div>
+          ${svc.error ? `<div class="kv"><span class="k">Error</span><span style="color:#ff7b72">${escapeHtml(svc.error)}</span></div>` : ""}
+          <button
+            type="button"
+            class="btn-danger stop-btn"
+            data-service="${escapeHtml(svc.service_id)}"
+          >Stop ${escapeHtml(svc.service_id.toUpperCase())} Primary</button>
+        </div>
+      `).join("");
+
+      document.querySelectorAll(".stop-btn").forEach(btn => {
+        btn.addEventListener("click", () => openConfirmModal(btn.dataset.service));
+      });
+
+      // Render budget & queue
+      const total = data.budget?.total || { cpu: 0, ram_mib: 0 };
+      const reserved = data.budget?.reserved || { cpu: 0, ram_mib: 0 };
+      const available = data.budget?.available || { cpu: 0, ram_mib: 0 };
+      const cpuPct = total.cpu > 0 ? Math.min(100, (reserved.cpu / total.cpu) * 100) : 0;
+      const ramPct = total.ram_mib > 0 ? Math.min(100, (reserved.ram_mib / total.ram_mib) * 100) : 0;
+
+      cpuText.textContent = `${reserved.cpu} / ${total.cpu} CPU (${available.cpu} free)`;
+      cpuBar.style.width = `${cpuPct}%`;
+      ramText.textContent = `${reserved.ram_mib} / ${total.ram_mib} MiB (${available.ram_mib} free)`;
+      ramBar.style.width = `${ramPct}%`;
+
+      const queue = data.budget?.queue || [];
+      if (queue.length === 0) {
+        queueContainer.innerHTML = `<div class="empty-state">Queue is empty.</div>`;
+      } else {
+        queueContainer.innerHTML = `
+          <table>
+            <thead><tr><th>Prio</th><th>Service</th><th>Status</th><th>Reason</th></tr></thead>
+            <tbody>
+              ${queue.map(item => `
+                <tr>
+                  <td>P${escapeHtml(item.priority)}</td>
+                  <td><strong>${escapeHtml(item.service_id)}</strong></td>
+                  <td><span class="badge badge-queued">${escapeHtml(item.status)}</span></td>
+                  <td class="mono">${escapeHtml(item.reason)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>`;
+      }
+
+      // Render alerts & heartbeat warnings
+      const alerts = data.alerts || [];
+      if (alerts.length === 0) {
+        alertsContainer.innerHTML = `<div class="empty-state">No active alerts or heartbeat warnings.</div>`;
+      } else {
+        alertsContainer.innerHTML = alerts.map(a => {
+          const critical = a.code === "SITE_UNREACHABLE" || a.code === "RAMSES_HEARTBEAT_LOST";
+          return `
+            <div class="alert-item ${critical ? "alert-critical" : ""}">
+              <div><strong>${escapeHtml(a.code)}</strong> · site: <span class="mono">${escapeHtml(a.site_id)}</span>${a.service_id ? ` · service: <span class="mono">${escapeHtml(a.service_id)}</span>` : ""}</div>
+              <div class="subtitle mono">Observed: ${escapeHtml(a.observed_at)}</div>
+            </div>`;
+        }).join("");
+      }
+
+      // Check if we are waiting for a stopped service's status to update
+      if (waitingForChange) {
+        const svc = (data.services || []).find(s => s.service_id === waitingForChange.serviceId);
+        if (svc && svc.status !== waitingForChange.previousStatus) {
+          showActionMessage(`Confirmed: '${svc.service_id}' status updated to '${svc.status}' (route: ${svc.route_role}).`);
+          waitingForChange = null;
+        } else {
+          waitingForChange.attemptsLeft -= 1;
+          if (waitingForChange.attemptsLeft <= 0) {
+            waitingForChange = null;
+          }
+        }
+      }
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status", { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error(`Dashboard status HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        renderSnapshot(data);
+      } catch (err) {
+        renderErrors([`Could not load dashboard status: ${err.message}`]);
+      }
+    }
+
+    function openConfirmModal(serviceId) {
+      pendingStopService = serviceId;
+      modalMessage.innerHTML = `Are you sure you want to stop the Ramses primary container for <strong>${escapeHtml(serviceId)}</strong>? Only this single container will be targeted.`;
+      confirmModal.classList.add("open");
+    }
+
+    function closeConfirmModal() {
+      pendingStopService = null;
+      confirmModal.classList.remove("open");
+    }
+
+    // Cancel sends NO request!
+    modalCancelBtn.addEventListener("click", () => {
+      closeConfirmModal();
+    });
+
+    modalConfirmBtn.addEventListener("click", async () => {
+      if (!pendingStopService) return;
+      const serviceId = pendingStopService;
+      const prevSvc = (latestSnapshot?.services || []).find(s => s.service_id === serviceId);
+      const previousStatus = prevSvc ? prevSvc.status : "primary";
+
+      closeConfirmModal();
+      actionError = null;
+      showActionMessage(`Sending confirmed stop for '${serviceId}'...`);
+
+      try {
+        const res = await fetch(`/api/stop/${encodeURIComponent(serviceId)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmed: true }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          actionError = payload.detail || `Stop request failed with HTTP ${res.status}.`;
+          showActionMessage(null);
+          renderErrors(latestSnapshot?.errors || []);
+          return;
+        }
+        showActionMessage(payload.message || `Stop confirmed for '${serviceId}'. Refreshing until status updates...`);
+        waitingForChange = { serviceId, previousStatus, attemptsLeft: 15 };
+        await fetchStatus();
+      } catch (err) {
+        actionError = `Stop request failed: ${err.message}`;
+        showActionMessage(null);
+        renderErrors(latestSnapshot?.errors || []);
+      }
+    });
+
+    refreshBtn.addEventListener("click", fetchStatus);
+
+    fetchStatus();
+    setInterval(fetchStatus, 2000);
+  </script>
+</body>
+</html>

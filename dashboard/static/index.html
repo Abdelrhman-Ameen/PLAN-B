@@ -220,6 +220,16 @@
       gap: 10px;
       margin-top: 4px;
     }
+    .btn-return { border-color: #3fb950; background: #143524; color: #85e89d; }
+    .btn-return:hover:not(:disabled) { background: #1c4b32; }
+    .service-action { margin-top: auto; min-height: 38px; }
+    .feedback { color: #a5d6ff; font-size: .85rem; overflow-wrap: anywhere; }
+    .feedback.warn { color: #e3b341; }
+    .feedback.error { color: #ffa198; }
+    .feedback.done { color: #85e89d; }
+    #refresh-btn { min-width: 109px; }
+    .kv .mono { text-align: right; max-width: 64%; }
+    @media(max-width: 440px) { body { padding: 12px; } .two-col, .services-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -301,9 +311,13 @@
     const modalConfirmBtn = document.getElementById("modal-confirm-btn");
 
     let latestSnapshot = null;
-    let pendingStopService = null;
+    let pending = null;
+    const submitting = new Set();
+    const waiting = new Map();
+    let refreshing = null;
+    let refreshTimer;
     let actionError = null;
-    let waitingForChange = null; // { serviceId, previousStatus, attemptsLeft }
+
 
     function escapeHtml(text) {
       return String(text ?? "")
@@ -345,16 +359,58 @@
       errorBanner.classList.add("visible");
     }
 
+    function activeRole(svc) {
+      if (["queued", "starting", "failed"].includes(svc.status) && svc.route_role === "primary"
+          && svc.return_action?.state !== "running") return "pending";
+      return svc.route_role;
+    }
+
+    function serviceAction(svc, data) {
+      const id = svc.service_id;
+      const returning = svc.return_action?.state === "running";
+      const incident = svc.incident_id;
+      const canReturn = incident && ["queued", "ready", "failed"].includes(svc.status);
+      const idle = !incident && svc.status === "primary" && svc.route_role === "primary";
+      const item = data.budget?.queue?.find(row => row.service_id === id);
+      const available = data.budget?.available;
+      let message = svc.return_action?.message || "";
+      let tone = svc.return_action?.state || "";
+      if (svc.incident_id) waiting.delete(id);
+      if (waiting.has(id)) {
+        if (Date.now() < waiting.get(id)) {
+          message = "Stopped. Waiting for the Monitor to confirm the outage…";
+        } else {
+          waiting.delete(id);
+          message = "No incident observed yet. Check the Monitor.";
+        }
+      }
+      if (!message && item?.reason === "waiting_for_capacity" && available) {
+        const needs = [];
+        if (available.cpu < svc.cpu) needs.push((svc.cpu - available.cpu) + " CPU");
+        if (available.ram_mib < svc.ram_mib) needs.push((svc.ram_mib - available.ram_mib) + " MiB RAM");
+        message = needs.length ? "Waiting for " + needs.join(" and ") + " more." : "Waiting behind a higher-priority service.";
+        tone = "warn";
+      }
+      if (!message && item?.reason === "collecting_batch") message = "Collecting incidents for priority scheduling…";
+      const disabled = returning || submitting.has(id) || waiting.has(id) || (!canReturn && !idle);
+      const label = returning ? "Returning…" : submitting.has(id) ? "Sending…" : waiting.has(id) ? "Detecting outage…"
+        : canReturn ? (svc.status === "queued" ? "Cancel queue & restore" : "Return to Ramses & release backup")
+        : idle ? "Stop " + id.toUpperCase() + " Primary" : svc.status === "starting" ? "Starting backup…" : "Checking route…";
+      return (message ? '<div class="feedback ' + escapeHtml(tone) + '">' + escapeHtml(message) + '</div>' : "") +
+        `<button type="button" class="service-action ${canReturn || returning ? "btn-return" : "btn-danger stop-btn"}"
+          data-service="${escapeHtml(id)}" data-action="${canReturn ? "return" : "stop"}" ${disabled ? "disabled" : ""}>${escapeHtml(label)}</button>`;
+    }
+
     function renderSnapshot(data) {
       latestSnapshot = data;
       modeBadge.textContent = data.mode || "unknown";
       modeBadge.className = "badge " + (data.mode === "fixture" ? "badge-fixture" : "badge-live");
-      updatedAt.textContent = "Updated: " + (data.fetched_at || "--");
+      updatedAt.textContent = "Updated " + new Date(data.fetched_at).toLocaleTimeString();
 
       renderErrors(data.errors);
 
       // Render all 4 service cards
-      servicesGrid.innerHTML = (data.services || []).map(svc => `
+      const cards = (data.services || []).map(svc => `
         <div class="card" data-service-id="${escapeHtml(svc.service_id)}">
           <div class="card-header">
             <span class="service-name">${escapeHtml(svc.service_id)}</span>
@@ -363,22 +419,19 @@
           <div class="kv"><span class="k">Priority / Size</span><span>P${escapeHtml(svc.priority)} · ${escapeHtml(svc.cpu)} CPU · ${escapeHtml(svc.ram_mib)} MiB</span></div>
           <div class="kv">
             <span class="k">Gateway Route</span>
-            <span class="badge ${badgeClass(svc.route_role)}">${escapeHtml(svc.route_role)}${svc.route_verified ? " ✓" : ""}</span>
+            <span class="badge ${badgeClass(activeRole(svc))}">${escapeHtml(activeRole(svc))}${svc.route_verified && activeRole(svc) === svc.route_role ? " ✓" : ""}</span>
           </div>
           <div class="kv"><span class="k">Target URL</span><span class="mono">${escapeHtml(svc.target_url || "--")}</span></div>
           <div class="kv"><span class="k">Incident ID</span><span class="mono">${escapeHtml(svc.incident_id || "none")}</span></div>
           ${svc.error ? `<div class="kv"><span class="k">Error</span><span style="color:#ff7b72">${escapeHtml(svc.error)}</span></div>` : ""}
-          <button
-            type="button"
-            class="btn-danger stop-btn"
-            data-service="${escapeHtml(svc.service_id)}"
-          >Stop ${escapeHtml(svc.service_id.toUpperCase())} Primary</button>
+          ${serviceAction(svc, data)}
         </div>
       `).join("");
-
-      document.querySelectorAll(".stop-btn").forEach(btn => {
-        btn.addEventListener("click", () => openConfirmModal(btn.dataset.service));
-      });
+      // Preserve the current button and focus when polling returns unchanged data.
+      if (cards !== lastCards) {
+        servicesGrid.innerHTML = cards;
+        lastCards = cards;
+      }
 
       // Render budget & queue
       const total = data.budget?.total || { cpu: 0, ram_mib: 0 };
@@ -427,87 +480,91 @@
         }).join("");
       }
 
-      // Check if we are waiting for a stopped service's status to update
-      if (waitingForChange) {
-        const svc = (data.services || []).find(s => s.service_id === waitingForChange.serviceId);
-        if (svc && svc.status !== waitingForChange.previousStatus) {
-          showActionMessage(`Confirmed: '${svc.service_id}' status updated to '${svc.status}' (route: ${svc.route_role}).`);
-          waitingForChange = null;
-        } else {
-          waitingForChange.attemptsLeft -= 1;
-          if (waitingForChange.attemptsLeft <= 0) {
-            waitingForChange = null;
-          }
-        }
-      }
     }
 
-    async function fetchStatus() {
-      try {
-        const res = await fetch("/api/status", { cache: "no-store" });
-        if (!res.ok) {
-          throw new Error(`Dashboard status HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        renderSnapshot(data);
-      } catch (err) {
-        renderErrors([`Could not load dashboard status: ${err.message}`]);
+    let lastCards = "";
+    function fetchStatus(manual = false) {
+      if (refreshing) {
+        if (manual) refreshBtn.textContent = "Refreshing…";
+        return refreshing;
       }
+      clearTimeout(refreshTimer);
+      const signal = AbortSignal.timeout(4000);
+      refreshBtn.setAttribute("aria-busy", "true");
+      if (manual) refreshBtn.textContent = "Refreshing…";
+      refreshing = (async () => {
+        try {
+          const res = await fetch("/api/status", { cache: "no-store", signal });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          renderSnapshot(await res.json());
+          if (manual) refreshBtn.textContent = "Updated ✓";
+        } catch (err) {
+          updatedAt.textContent = "Last update failed";
+          renderErrors([signal.aborted ? "Refresh timed out. Retrying automatically." : err.message]);
+        } finally {
+          refreshing = null;
+          refreshBtn.setAttribute("aria-busy", "false");
+          if (manual) setTimeout(() => { if (!refreshing) refreshBtn.textContent = "Refresh"; }, 700);
+          else refreshBtn.textContent = "Refresh";
+          refreshTimer = setTimeout(fetchStatus, 2000);
+        }
+      })();
+      return refreshing;
     }
 
-    function openConfirmModal(serviceId) {
-      pendingStopService = serviceId;
-      modalMessage.innerHTML = `Are you sure you want to stop the Ramses primary container for <strong>${escapeHtml(serviceId)}</strong>? Only this single container will be targeted.`;
+    servicesGrid.addEventListener("click", event => {
+      const button = event.target.closest(".service-action");
+      if (!button || button.disabled) return;
+      const serviceId = button.dataset.service;
+      const svc = latestSnapshot.services.find(s => s.service_id === serviceId);
+      const restoring = button.dataset.action === "return";
+      pending = {serviceId, action: button.dataset.action, incident: svc.incident_id};
+      document.getElementById("modal-title").textContent = restoring ? "Return to Ramses" : "Confirm Primary Stop";
+      modalMessage.textContent = restoring
+        ? "Restart " + serviceId.toUpperCase() + " on Ramses? After five healthy checks, the Gateway will verify the primary and release its backup or cancel the queued recovery."
+        : "Stop the " + serviceId.toUpperCase() + " primary container on Ramses? This will interrupt service until a healthy backup is available.";
+      modalConfirmBtn.textContent = restoring ? "Confirm Return" : "Confirm Stop";
+      modalConfirmBtn.className = restoring ? "btn-return" : "btn-danger";
       confirmModal.classList.add("open");
-    }
+      modalCancelBtn.focus();
+    });
 
     function closeConfirmModal() {
-      pendingStopService = null;
+      pending = null;
       confirmModal.classList.remove("open");
     }
-
-    // Cancel sends NO request!
-    modalCancelBtn.addEventListener("click", () => {
-      closeConfirmModal();
-    });
-
+    modalCancelBtn.addEventListener("click", closeConfirmModal);
+    document.addEventListener("keydown", e => { if (e.key === "Escape") closeConfirmModal(); });
     modalConfirmBtn.addEventListener("click", async () => {
-      if (!pendingStopService) return;
-      const serviceId = pendingStopService;
-      const prevSvc = (latestSnapshot?.services || []).find(s => s.service_id === serviceId);
-      const previousStatus = prevSvc ? prevSvc.status : "primary";
-
+      if (!pending) return;
+      const { serviceId, action, incident } = pending;
       closeConfirmModal();
+      const restoring = action === "return";
       actionError = null;
-      showActionMessage(`Sending confirmed stop for '${serviceId}'...`);
-
+      submitting.add(serviceId);
+      renderSnapshot(latestSnapshot);
+      showActionMessage((restoring ? "Requesting return for " : "Stopping ") + serviceId.toUpperCase() + "…");
       try {
-        const res = await fetch(`/api/stop/${encodeURIComponent(serviceId)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ confirmed: true }),
+        const res = await fetch(`/api/${action}/${encodeURIComponent(serviceId)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(restoring ? { confirmed: true, incident_id: incident } : { confirmed: true }),
+          signal: AbortSignal.timeout(20000)
         });
-        const payload = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          actionError = payload.detail || `Stop request failed with HTTP ${res.status}.`;
-          showActionMessage(null);
-          renderErrors(latestSnapshot?.errors || []);
-          return;
-        }
-        showActionMessage(payload.message || `Stop confirmed for '${serviceId}'. Refreshing until status updates...`);
-        waitingForChange = { serviceId, previousStatus, attemptsLeft: 15 };
-        await fetchStatus();
+        const payload = await res.json();
+        if (!res.ok) throw new Error(payload.detail || "HTTP " + res.status);
+        if (!restoring) waiting.set(serviceId, Date.now() + 20000);
       } catch (err) {
-        actionError = `Stop request failed: ${err.message}`;
+        actionError = err.message + " Check the current state before retrying.";
+      } finally {
+        submitting.delete(serviceId);
         showActionMessage(null);
-        renderErrors(latestSnapshot?.errors || []);
+        if (refreshing) await refreshing;
+        await fetchStatus();
       }
     });
 
-    refreshBtn.addEventListener("click", fetchStatus);
-
+    refreshBtn.addEventListener("click", () => fetchStatus(true));
     fetchStatus();
-    setInterval(fetchStatus, 2000);
   </script>
 </body>
 </html>

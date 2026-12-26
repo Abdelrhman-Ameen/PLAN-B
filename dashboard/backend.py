@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -44,6 +47,8 @@ class DashboardBackend(Protocol):
 
     def stop_primary(self, service_id: str) -> dict[str, Any]: ...
 
+    def restore(self, service_id: str, incident_id: str, progress: Callable[[str], None]) -> None: ...
+
 
 @dataclass(frozen=True)
 class LiveBackendConfig:
@@ -51,7 +56,7 @@ class LiveBackendConfig:
     monitor_url: str = "http://127.0.0.1:8001"
     gateway_url: str = "http://127.0.0.1:8080"
     fault_adapter_url: str = "http://127.0.0.1:8103"
-    read_timeout_seconds: float = 2.5
+    read_timeout_seconds: float = 1.5
     stop_timeout_seconds: float = 15.0
 
 
@@ -67,7 +72,14 @@ class LiveBackend:
         http_client: httpx.Client | None = None,
     ) -> None:
         self.config = config or LiveBackendConfig()
-        self.http_client = http_client
+        self.http_client = http_client or httpx.Client(trust_env=False, follow_redirects=False)
+        self._owns_client = http_client is None
+        self._reads = ThreadPoolExecutor(max_workers=10, thread_name_prefix="dashboard-read")
+
+    def close(self) -> None:
+        self._reads.shutdown()
+        if self._owns_client:
+            self.http_client.close()
 
     def snapshot(self) -> dict[str, Any]:
         errors: list[str] = []
@@ -77,31 +89,24 @@ class LiveBackend:
         mon_base = self.config.monitor_url.rstrip("/")
         gw_base = self.config.gateway_url.rstrip("/")
 
-        budget_data, budget_err = self._get_json(f"{ctrl_base}/budget", "Controller budget")
-        if budget_err:
-            errors.append(budget_err)
-
-        alerts_data, alerts_err = self._get_json(f"{mon_base}/alerts", "Monitor alerts")
-        if alerts_err:
-            errors.append(alerts_err)
-        alerts = alerts_data if isinstance(alerts_data, list) else []
-
+        # Independent reads share a connection pool and run in parallel.
+        urls = {"budget": (f"{ctrl_base}/budget", "Controller budget"),
+                "alerts": (f"{mon_base}/alerts", "Monitor alerts")}
+        for name in ALLOWLISTED_SERVICES:
+            urls[name] = (f"{ctrl_base}/services/{name}", f"Controller status ({name})")
+            urls["route_" + name] = (f"{gw_base}/routes/{name}", f"Gateway route ({name})")
+        pending = {key: self._reads.submit(self._get_json, *args) for key, args in urls.items()}
+        values = {}
+        for key, future in pending.items():
+            values[key], error = future.result()
+            if error:
+                errors.append(error)
+        budget_data = values["budget"]
+        alerts = values["alerts"] if isinstance(values["alerts"], list) else []
         for service_id in ALLOWLISTED_SERVICES:
             spec = SERVICE_SPECS[service_id]
-            ctrl_svc, ctrl_err = self._get_json(
-                f"{ctrl_base}/services/{service_id}",
-                f"Controller status ({service_id})",
-            )
-            if ctrl_err:
-                errors.append(ctrl_err)
-
-            gw_route, gw_err = self._get_json(
-                f"{gw_base}/routes/{service_id}",
-                f"Gateway route ({service_id})",
-            )
-            if gw_err:
-                errors.append(gw_err)
-
+            ctrl_svc = values[service_id]
+            gw_route = values["route_" + service_id]
             services.append(
                 {
                     "service_id": service_id,
@@ -143,10 +148,8 @@ class LiveBackend:
             raise UnknownPrimaryError(service_id)
 
         url = f"{self.config.fault_adapter_url.rstrip('/')}/lab/stop/{service_id}"
-        owns_client = self.http_client is None
-        http = self.http_client or httpx.Client(follow_redirects=False, trust_env=False)
         try:
-            response = http.post(
+            response = self.http_client.post(
                 url,
                 timeout=self.config.stop_timeout_seconds,
                 follow_redirects=False,
@@ -155,9 +158,6 @@ class LiveBackend:
             raise BackendActionError(504, f"Fault adapter timed out stopping '{service_id}'.") from exc
         except httpx.HTTPError as exc:
             raise BackendActionError(502, f"Fault adapter unreachable when stopping '{service_id}'.") from exc
-        finally:
-            if owns_client:
-                http.close()
 
         if response.status_code == 204:
             return {
@@ -176,10 +176,8 @@ class LiveBackend:
         raise BackendActionError(response.status_code, detail)
 
     def _get_json(self, url: str, label: str) -> tuple[Any, str | None]:
-        owns_client = self.http_client is None
-        http = self.http_client or httpx.Client(follow_redirects=False, trust_env=False)
         try:
-            response = http.get(
+            response = self.http_client.get(
                 url,
                 timeout=self.config.read_timeout_seconds,
                 follow_redirects=False,
@@ -191,9 +189,72 @@ class LiveBackend:
             return None, f"{label}: request timed out"
         except (httpx.HTTPError, ValueError):
             return None, f"{label}: backend unreachable or invalid JSON"
-        finally:
-            if owns_client:
-                http.close()
+
+    def restore(self, service_id: str, incident_id: str, progress: Callable[[str], None]) -> None:
+        from qemu_lab import deploy, lab
+        from qemu_lab.services import serves
+
+        if service_id not in ALLOWLISTED_SERVICES:
+            raise UnknownPrimaryError(service_id)
+
+        def read(base: str, path: str) -> dict:
+            data, error = self._get_json(f"{base.rstrip('/')}/{path}/{service_id}", path)
+            if error or not isinstance(data, dict) or data.get("service_id") != service_id:
+                raise BackendActionError(502, error or "Invalid service identity.")
+            return data
+
+        def active(base: str) -> dict:
+            data = read(base, "services")
+            if data.get("incident_id") != incident_id:
+                raise BackendActionError(409, "The incident changed. Refresh before retrying.")
+            return data
+
+        ctrl, mon, gw = self.config.controller_url, self.config.monitor_url, self.config.gateway_url
+        active(ctrl)
+        active(mon)
+        progress("Starting the Ramses primary")
+        if not serves(service_id, "primary"):
+            try:
+                deploy.start_primaries(service_id)
+            except (lab.LabError, OSError) as exc:
+                raise BackendActionError(503, "Could not start the Ramses container. Check VM 1 and SSH.") from exc
+
+        deadline = time.monotonic() + 65
+        while time.monotonic() < deadline:
+            health = active(mon)
+            count = health.get("return_healthy_streak", 0)
+            progress(f"Ramses health checks: {min(count, 5)}/5")
+            if health.get("return_eligible") is True and count >= 5 and active(ctrl)["status"] != "starting":
+                break
+            time.sleep(1)
+        else:
+            raise BackendActionError(504, "Ramses is not ready. No return was requested.")
+
+        # Only the Gateway may switch traffic and ask the Controller to release the backup.
+        progress("Verifying the route and releasing any backup")
+        try:
+            result = self.http_client.post(f"{gw.rstrip('/')}/rearm/{service_id}",
+                                           timeout=75, follow_redirects=False)
+            if result.status_code not in (200, 409, 503):
+                raise BackendActionError(502, f"Gateway returned HTTP {result.status_code}.")
+        except httpx.HTTPError:
+            pass  # The reset may still finish after a lost response. Never approve a new incident.
+
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            state = read(ctrl, "services")
+            health = read(mon, "services")
+            route = read(gw, "routes")
+            records = (state, health, route)
+            if any(r.get("incident_id") not in (incident_id, None) for r in records):
+                raise BackendActionError(409, "Another incident started. Check the current route.")
+            if (all(r.get("incident_id", "unknown") is None for r in records)
+                    and state.get("status") == "primary" and route.get("role") == "primary"
+                    and route.get("verified") is True and read(gw, "app").get("role") == "primary"
+                    and not serves(service_id, "backup")):
+                return
+            time.sleep(1)
+        raise BackendActionError(504, "Return not confirmed. Check the route and reservation before retrying.")
 
 
 class FixtureBackend:
@@ -289,6 +350,15 @@ class FixtureBackend:
                 "service_id": service_id,
                 "message": f"[Fixture] Stopped Ramses primary '{service_id}'. Refreshing status...",
             }
+
+    def restore(self, service_id: str, incident_id: str, progress: Callable[[str], None]) -> None:
+        with self._lock:
+            svc = self._services[service_id]
+            if svc["incident_id"] != incident_id:
+                raise BackendActionError(409, "The fixture incident changed.")
+            port = SERVICE_SPECS[service_id]["primary_port"]
+            svc.update(incident_id=None, status="primary", route_role="primary", route_verified=True,
+                       target_url=f"http://127.0.0.1:{port}", backup_url=None, error=None, _ticks=0)
 
     def _advance_transitions(self) -> None:
         """Progress queued/starting fixture services when capacity allows so UI refresh is visible."""

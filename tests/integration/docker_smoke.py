@@ -48,41 +48,47 @@ def watch_others(done):
     return checks
 
 
-def reset_complete(incident_id):
-    """Confirm a completed reset or allow a retry for the same verified return."""
-    state = get(CONTROL + "/services/voice")
-    route = get(GATEWAY + "/routes/voice")
-    require(route["verified"] and route["role"] == "primary", "Primary route is not verified")
-    if state["incident_id"] == incident_id:
-        require(route["incident_id"] == incident_id, "Gateway incident changed during reset")
-        return False
-
-    require(state["incident_id"] is None and state["status"] == "primary",
-            "Controller did not clear the original Voice incident")
-    require(route["incident_id"] in (None, incident_id), "Gateway incident changed during reset")
-    require(get(CLIENT) == {"service_id": "voice", "role": "primary"}, "Client is not serving primary Voice")
-    require(not backup_containers() and not serves("voice", "backup"), "Backup remained after reset")
-    budget = get(CONTROL + "/budget")
-    require(budget["reserved"] == {"cpu": 0, "ram_mib": 0} and not budget["queue"],
-            "Controller has pending or reserved work")
-    return True
-
-
-def rearm(trace, incident_id):
+def rearm(trace, monitor, incident_id):
     for attempt in range(1, 4):
-        if attempt > 1:
-            time.sleep(3)
-            if reset_complete(incident_id):
-                trace.add("reset_confirmed", incident_id=incident_id)
-                return
         status, result = request(GATEWAY + "/rearm/voice", method="POST", timeout=75)
         trace.add("rearm", attempt=attempt, http=status, route=result)
         if status == 200:
             require(result["verified"] and result["role"] == "primary", "Return was not verified")
             return
         require(status in (None, 503, 409), f"Rearm returned {status}: {result}")
-        if reset_complete(incident_id):
-            trace.add("reset_confirmed", incident_id=incident_id)
+
+        retry = False
+
+        def reset_progress():
+            nonlocal retry
+            control = get(CONTROL + "/services/voice")
+            health = get(monitor + "/services/voice")
+            route = get(GATEWAY + "/routes/voice")
+            active_ids = (control["incident_id"], health["incident_id"], route["incident_id"])
+            require(all(active in (None, incident_id) for active in active_ids),
+                    "Voice incident changed during return")
+            retry = (attempt < 3
+                     and control["incident_id"] == health["incident_id"] == incident_id
+                     and health["return_eligible"]
+                     and route["incident_id"] == incident_id
+                     and route["verified"] and route["role"] == "primary")
+            if retry:
+                return True
+            if any(active_ids) or control["status"] != "primary":
+                return False
+            if not route["verified"] or route["role"] != "primary":
+                return False
+            if request(CLIENT, timeout=3) != (200, {"service_id": "voice", "role": "primary"}):
+                return False
+            budget = get(CONTROL + "/budget")
+            return (budget["reserved"] == {"cpu": 0, "ram_mib": 0} and not budget["queue"]
+                    and not backup_containers() and not serves("voice", "backup"))
+
+        # A non-success response can leave an in-flight reset. Give it time before a retry.
+        time.sleep(3)
+        wait_until(reset_progress, f"Could not confirm Voice reset after rearm returned {status}", 30)
+        if not retry:
+            trace.add("reset_confirmed", incident_id=incident_id, http=status)
             return
     raise DrillError("Could not confirm reset after three attempts")
 
@@ -154,7 +160,7 @@ def drill(trace, monitor):
         wait_until(eligible, "Monitor did not approve return", 60)
         require(get(CLIENT) == {"service_id": "voice", "role": "backup"},
                 "Voice switched before approval")
-        rearm(trace, incident_id)
+        rearm(trace, monitor, incident_id)
         wait_until(lambda: get(monitor + "/services/voice")["incident_id"] is None,
                    "Monitor did not clear the incident", 30)
         check_others()
@@ -173,7 +179,7 @@ def drill(trace, monitor):
             state = get(CONTROL + "/services/voice")
             if incident_id and state["incident_id"] == incident_id:
                 wait_until(eligible, "Voice was not eligible for cleanup", 60)
-                rearm(trace, incident_id)
+                rearm(trace, monitor, incident_id)
                 wait_until(lambda: get(monitor + "/services/voice")["incident_id"] is None,
                            "Monitor did not clear the incident", 30)
             require(not backup_containers(), "A backup is still present after cleanup")

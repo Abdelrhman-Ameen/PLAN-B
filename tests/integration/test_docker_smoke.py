@@ -1,102 +1,119 @@
-"""Run from the assembled lab checkout, which supplies qemu_lab."""
-from unittest.mock import Mock
-
 import pytest
 
-pytest.importorskip("qemu_lab", reason="The Voice drill requires the QEMU track")
+pytest.importorskip("qemu_lab", reason="Voice integration tests use the assembled QEMU lab checkout")
+
 import docker_smoke as smoke
 
-
-@pytest.fixture
-def reset(monkeypatch):
-    state = {
-        "incident_id": "voice-1",
-        "status": "ready",
-        "route": {"incident_id": "voice-1", "role": "primary", "verified": True},
-        "client": {"service_id": "voice", "role": "primary"},
-        "containers": ["planb-voice-backup id"],
-        "reserved": {"cpu": 1, "ram_mib": 512},
-    }
-
-    def get(url):
-        if url == smoke.CONTROL + "/services/voice":
-            return {"status": state["status"], "incident_id": state["incident_id"]}
-        if url == smoke.CONTROL + "/budget":
-            return {"reserved": state["reserved"], "queue": []}
-        if url == smoke.GATEWAY + "/routes/voice":
-            return state["route"]
-        if url == smoke.CLIENT:
-            return state["client"]
-        raise AssertionError(url)
-
-    monkeypatch.setattr(smoke, "get", get)
-    monkeypatch.setattr(smoke, "backup_containers", lambda: state["containers"])
-    monkeypatch.setattr(smoke, "serves", lambda service, role: bool(state["containers"]))
-    monkeypatch.setattr(smoke.time, "sleep", lambda seconds: None)
-    return state
+MONITOR = "http://127.0.0.1:8001"
+INCIDENT = "voice-incident"
 
 
-def complete_reset(state):
-    state.update(incident_id=None, status="primary", containers=[], reserved={"cpu": 0, "ram_mib": 0})
-    state["route"]["incident_id"] = None
+class ReturnState:
+    def __init__(self, responses, *, cleared=False, reserved=0, containers=()):
+        self.responses = iter(responses)
+        self.posts = []
+        self.cleared = cleared
+        self.reserved = reserved
+        self.containers = containers
+        self.incident_id = INCIDENT
+        self.verified = True
+        self.client_role = "primary"
+        self.cleared_status = "primary"
+
+    def request(self, url, *, method="GET", timeout):
+        if method == "POST":
+            assert url == smoke.GATEWAY + "/rearm/voice"
+            status, self.cleared = next(self.responses)
+            self.posts.append(status)
+            return status, None
+        assert url == smoke.CLIENT
+        return 200, {"service_id": "voice", "role": self.client_role}
+
+    def get(self, url):
+        incident_id = None if self.cleared else self.incident_id
+        return {
+            smoke.CONTROL + "/services/voice": {
+                "incident_id": incident_id, "status": self.cleared_status if self.cleared else "ready",
+            },
+            MONITOR + "/services/voice": {
+                "incident_id": incident_id, "return_eligible": not self.cleared,
+            },
+            smoke.GATEWAY + "/routes/voice": {
+                "incident_id": incident_id, "verified": self.verified, "role": "primary",
+            },
+            smoke.CONTROL + "/budget": {
+                "reserved": {"cpu": self.reserved, "ram_mib": 0}, "queue": [],
+            },
+        }[url]
+
+    def install(self, monkeypatch):
+        monkeypatch.setattr(smoke, "request", self.request)
+        monkeypatch.setattr(smoke, "get", self.get)
+        monkeypatch.setattr(smoke, "backup_containers", lambda: self.containers)
+        monkeypatch.setattr(smoke, "serves", lambda *_: False)
+        monkeypatch.setattr(smoke.time, "sleep", lambda _: None)
 
 
-def test_reset_completes_between_503_and_409(reset, monkeypatch):
-    replies = []
+def test_rearm_accepts_conflict_after_reset_finishes(monkeypatch, tmp_path):
+    state = ReturnState([(503, False), (409, True)])
+    state.install(monkeypatch)
+    trace = smoke.Trace(tmp_path / "voice.jsonl")
 
-    def post(url, *, method, timeout):
-        assert url == smoke.GATEWAY + "/rearm/voice" and method == "POST"
-        if not replies:
-            replies.append(503)
-            return 503, {"detail": "Controller reset timed out"}
-        # Control completes after the active-incident check, before the Gateway handles the retry.
-        complete_reset(reset)
-        replies.append(409)
-        return 409, {"detail": "No active incident"}
+    smoke.rearm(trace, MONITOR, INCIDENT)
 
-    monkeypatch.setattr(smoke, "request", post)
-    smoke.rearm(Mock(), "voice-1")
-    assert replies == [503, 409]
+    assert state.posts == [503, 409]
+    assert "reset_confirmed" in trace.path.read_text()
 
 
 @pytest.mark.parametrize("status", [None, 503, 409])
-def test_already_completed_reset_is_not_retried(reset, monkeypatch, status):
-    complete_reset(reset)
-    post = Mock(return_value=(status, None))
-    monkeypatch.setattr(smoke, "request", post)
-    smoke.rearm(Mock(), "voice-1")
-    post.assert_called_once()
+def test_rearm_does_not_retry_if_reset_already_finished(monkeypatch, tmp_path, status):
+    state = ReturnState([(status, True)])
+    state.install(monkeypatch)
+
+    smoke.rearm(smoke.Trace(tmp_path / "voice.jsonl"), MONITOR, INCIDENT)
+
+    assert state.posts == [status]
 
 
-def test_reset_finishes_during_retry_delay(reset, monkeypatch):
-    post = Mock(return_value=(503, None))
-    monkeypatch.setattr(smoke, "request", post)
-    monkeypatch.setattr(smoke.time, "sleep", lambda seconds: complete_reset(reset))
-    smoke.rearm(Mock(), "voice-1")
-    post.assert_called_once()
+@pytest.mark.parametrize(("reserved", "containers"), [(1, ()), (0, ("planb-voice-backup id",))])
+def test_rearm_does_not_accept_incomplete_cleanup(monkeypatch, tmp_path, reserved, containers):
+    state = ReturnState([(409, True)], reserved=reserved, containers=containers)
+    state.install(monkeypatch)
+    monkeypatch.setattr(smoke, "wait_until", lambda check, message, _: smoke.require(check(), message))
+
+    with pytest.raises(smoke.DrillError, match="Could not confirm Voice reset"):
+        smoke.rearm(smoke.Trace(tmp_path / "voice.jsonl"), MONITOR, INCIDENT)
+
+    assert state.posts == [409]
 
 
-def test_new_incident_is_never_retried(reset, monkeypatch):
-    post = Mock(return_value=(503, None))
-    monkeypatch.setattr(smoke, "request", post)
-    monkeypatch.setattr(smoke.time, "sleep", lambda seconds: reset.update(incident_id="voice-2"))
-    with pytest.raises(smoke.DrillError, match="original Voice incident"):
-        smoke.rearm(Mock(), "voice-1")
-    post.assert_called_once()
+def test_reset_finishes_during_retry_delay(monkeypatch, tmp_path):
+    state = ReturnState([(503, False)])
+    state.install(monkeypatch)
+    monkeypatch.setattr(smoke.time, "sleep", lambda _: setattr(state, "cleared", True))
+    smoke.rearm(smoke.Trace(tmp_path / "voice.jsonl"), MONITOR, INCIDENT)
+    assert state.posts == [503]
+
+
+def test_rearm_does_not_retry_a_new_incident(monkeypatch, tmp_path):
+    state = ReturnState([(503, False)])
+    state.install(monkeypatch)
+    monkeypatch.setattr(smoke.time, "sleep", lambda _: setattr(state, "incident_id", "new-incident"))
+    with pytest.raises(smoke.DrillError, match="Voice incident changed"):
+        smoke.rearm(smoke.Trace(tmp_path / "voice.jsonl"), MONITOR, INCIDENT)
+    assert state.posts == [503]
 
 
 @pytest.mark.parametrize("field, value", [
-    ("status", "failed"),
-    ("route", {"incident_id": None, "role": "primary", "verified": False}),
-    ("client", {"service_id": "voice", "role": "backup"}),
-    ("containers", ["planb-voice-backup id"]),
-    ("reserved", {"cpu": 1, "ram_mib": 512}),
+    ("cleared_status", "failed"),
+    ("verified", False),
+    ("client_role", "backup"),
 ])
-def test_incomplete_reset_is_not_counted_as_success(reset, monkeypatch, field, value):
-    complete_reset(reset)
-    reset[field] = value
-    post = Mock(return_value=(409, None))
-    monkeypatch.setattr(smoke, "request", post)
-    with pytest.raises(smoke.DrillError):
-        smoke.rearm(Mock(), "voice-1")
-    post.assert_called_once()
+def test_rearm_requires_verified_primary(monkeypatch, tmp_path, field, value):
+    state = ReturnState([(409, True)])
+    setattr(state, field, value)
+    state.install(monkeypatch)
+    monkeypatch.setattr(smoke, "wait_until", lambda check, message, _: smoke.require(check(), message))
+    with pytest.raises(smoke.DrillError, match="Could not confirm Voice reset"):
+        smoke.rearm(smoke.Trace(tmp_path / "voice.jsonl"), MONITOR, INCIDENT)
+    assert state.posts == [409]

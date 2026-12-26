@@ -52,15 +52,11 @@ For the separate worktrees used in the recorded run, run this from the lab check
 python -c "import runpy; runpy.run_path('../PLAN-B/tests/integration/docker_smoke.py', run_name='__main__')" --monitor-port 8002
 ```
 
-The drill writes a timestamped trace under `.lab/drills/`. It checks both heartbeats, all primaries, an empty queue and zero reservations before stopping Voice. Monitor creates the incident. The test verifies the backup through the same client URL and checks Internet, SMS and USSD throughout the drill. It restores Voice, waits for five healthy samples and sends the operator rearm request. After a timeout, HTTP 503 or HTTP 409, the script checks Control before retrying. It accepts a completed reset only when the incident is cleared, the verified primary serves the client, the backup is gone and the reservation is free. It retries only while the same incident is active.
+The drill writes a timestamped trace under `.lab/drills/`. It checks both heartbeats, all primaries, an empty queue and zero reservations before stopping Voice. Monitor creates the incident. The test verifies the backup through the same client URL and checks Internet, SMS and USSD throughout the drill. It restores Voice, waits for five healthy samples and sends the operator rearm request. After a timeout, 503 or 409, the script retries only if the same incident is still active and eligible. A reset that completes in the background passes once the incident and route are cleared, the client serves the verified primary, the backup is gone and capacity is free.
 
-## Test reset handling without stopping Voice
+From the assembled checkout, run the rearm regression tests with `python -m pytest -q tests/integration/test_docker_smoke.py`.
 
-Run the regression tests from the assembled lab checkout. They simulate the HTTP responses and do not need running guests. With separate worktrees, use:
-
-```cmd
-python -m pytest -q ../PLAN-B/tests/integration/test_docker_smoke.py
-```
+With separate worktrees, run `python -m pytest -q ../PLAN-B/tests/integration/test_docker_smoke.py` from the lab checkout. These tests simulate HTTP responses and do not require running guests.
 
 ## Recorded result
 

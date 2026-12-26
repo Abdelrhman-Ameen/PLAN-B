@@ -1,5 +1,6 @@
 """Test confirmed failback and parallel dashboard reads without stopping live services."""
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -92,3 +93,37 @@ def test_status_reads_run_concurrently():
     with httpx.Client(transport=httpx.MockTransport(handler)) as http:
         with TestClient(create_app(LiveBackend(http_client=http))) as client:
             assert client.get("/api/status").json()["errors"] == []
+
+
+@pytest.mark.parametrize("first_action", ["stop", "return"])
+def test_actions_exclude_each_other_only_for_the_same_service(first_action, monkeypatch):
+    backend = FixtureBackend()
+    started = threading.Event()
+    release = threading.Event()
+    method = "stop_primary" if first_action == "stop" else "restore"
+    original = getattr(backend, method)
+    payload = {"confirmed": True}
+    if first_action == "return":
+        backend.stop_primary("voice")
+        payload["incident_id"] = backend.snapshot()["services"][0]["incident_id"]
+
+    def paused(name, *args):
+        if name == "voice":
+            started.set()
+            assert release.wait(10)
+        return original(name, *args)
+
+    monkeypatch.setattr(backend, method, paused)
+    with TestClient(create_app(backend)) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(client.post, f"/api/{first_action}/voice", json=payload)
+        try:
+            assert started.wait(5)
+            assert client.post("/api/stop/voice", json={"confirmed": True}).status_code == 409
+            repeat = {"confirmed": True, "incident_id": "stale"}
+            assert client.post("/api/return/voice", json=repeat).status_code == 409
+            assert client.post("/api/stop/sms", json={"confirmed": True}).status_code == 200
+            assert client.get("/api/status").status_code == 200
+        finally:
+            release.set()
+        assert first.result().status_code == (200 if first_action == "stop" else 202)
+        assert client.post("/api/stop/voice", json={"confirmed": True}).status_code == 200

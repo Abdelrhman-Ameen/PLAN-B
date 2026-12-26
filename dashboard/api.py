@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import os
 import logging
+import os
 from contextlib import asynccontextmanager
-from threading import Lock
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import uvicorn
@@ -51,6 +51,15 @@ def create_app(backend: DashboardBackend) -> FastAPI:
     app = FastAPI(title="PLAN B Operations Dashboard", lifespan=lifespan)
     lock = Lock()
     actions: dict[str, dict] = {}
+    stopping: set[str] = set()
+    app.state.backend = backend
+
+    def check_idle(service_id: str) -> None:
+        # Called under the same lock that reserves the service for the action.
+        if service_id in stopping:
+            raise HTTPException(409, "Stop already in progress.")
+        if actions.get(service_id, {}).get("state") == "running":
+            raise HTTPException(409, "Return already in progress.")
 
     def set_action(name: str, incident: str, state: str, message: str):
         with lock:
@@ -66,7 +75,6 @@ def create_app(backend: DashboardBackend) -> FastAPI:
             set_action(name, incident, "error", "Return failed. Check the service and Gateway logs.")
         else:
             set_action(name, incident, "done", "Back on Ramses. No backup reserved for this service.")
-    app.state.backend = backend
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
@@ -95,8 +103,7 @@ def create_app(backend: DashboardBackend) -> FastAPI:
         if not request.confirmed or not request.incident_id.strip():
             raise HTTPException(400, "Confirm the return for the current incident.")
         with lock:
-            if actions.get(service_id, {}).get("state") == "running":
-                raise HTTPException(409, "Return already in progress.")
+            check_idle(service_id)
             actions[service_id] = dict(incident_id=request.incident_id, state="running",
                                        message="Checking the current incident")
         tasks.add_task(restore, service_id, request.incident_id)
@@ -110,8 +117,8 @@ def create_app(backend: DashboardBackend) -> FastAPI:
                 "Stop request was not confirmed. Confirm in the dialog before stopping a primary.",
             )
         with lock:
-            if actions.get(service_id, {}).get("state") == "running":
-                raise HTTPException(409, "Return already in progress.")
+            check_idle(service_id)
+            stopping.add(service_id)
             actions.pop(service_id, None)
         try:
             return backend.stop_primary(service_id)
@@ -119,6 +126,9 @@ def create_app(backend: DashboardBackend) -> FastAPI:
             raise HTTPException(404, f"Unknown Ramses primary '{service_id}'.") from exc
         except BackendActionError as exc:
             raise HTTPException(exc.status_code, exc.detail) from exc
+        finally:
+            with lock:
+                stopping.discard(service_id)
 
     return app
 

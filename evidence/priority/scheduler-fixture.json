@@ -1,0 +1,82 @@
+{
+  "kind": "scheduler_fixture",
+  "status": "passed",
+  "scenarios": [
+    {
+      "priorities": {
+        "voice": 1,
+        "internet": 2,
+        "sms": 3,
+        "ussd": 4
+      },
+      "admitted_by_stage": [
+        [
+          "voice"
+        ],
+        [
+          "internet"
+        ],
+        [
+          "sms",
+          "ussd"
+        ]
+      ],
+      "reserved_by_stage": [
+        {
+          "cpu": 1,
+          "ram_mib": 512
+        },
+        {
+          "cpu": 2,
+          "ram_mib": 1536
+        },
+        {
+          "cpu": 4,
+          "ram_mib": 2048
+        }
+      ],
+      "final_reserved": {
+        "cpu": 0,
+        "ram_mib": 0
+      }
+    },
+    {
+      "priorities": {
+        "voice": 2,
+        "internet": 1,
+        "sms": 3,
+        "ussd": 4
+      },
+      "admitted_by_stage": [
+        [
+          "internet"
+        ],
+        [
+          "voice"
+        ],
+        [
+          "sms",
+          "ussd"
+        ]
+      ],
+      "reserved_by_stage": [
+        {
+          "cpu": 1,
+          "ram_mib": 1024
+        },
+        {
+          "cpu": 2,
+          "ram_mib": 1536
+        },
+        {
+          "cpu": 4,
+          "ram_mib": 2048
+        }
+      ],
+      "final_reserved": {
+        "cpu": 0,
+        "ram_mib": 0
+      }
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import argparse
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -78,6 +79,35 @@ def active_incident():
     return {"incident_id": incident_id, "service_id": SERVICE} if incident_id else None
 
 
+class IncidentRecord:
+    """Remember the drill's incident as soon as any Control program shows it.
+
+    Cleanup needs the ID after Control stops, even if the Monitor is already gone.
+    """
+
+    def __init__(self):
+        self.incident = None
+
+    def observe(self):
+        # Keep the first ID, because the backup belongs to it.
+        for url in (MONITOR_URL, CONTROLLER_URL):
+            if self.incident is None:
+                status, body = request(f"{url}/services/{SERVICE}", timeout=3)
+                if status == 200 and body and body.get("incident_id"):
+                    self.incident = {"incident_id": body["incident_id"], "service_id": SERVICE}
+        return self.incident
+
+
+def cleanup(incident):
+    """Restore the primary and release the drill's backup. Control must be stopped."""
+    if incident:
+        return cleanup_failed_drill(incident, True)
+    # The worker waits for a running recovery, then accepts an unused ID only if no backup exists.
+    # It refuses with 409 if there is one, so a backup of unknown ownership is reported, not removed.
+    unused = {"incident_id": str(uuid.uuid4()), "service_id": SERVICE}
+    return [f"the incident ID is unknown; {error}" for error in cleanup_failed_drill(unused, True)]
+
+
 def only_internet_moved():
     for service in OTHERS:
         require(monitored(service)["incident_id"] is None, f"The Monitor opened an incident for {service}.")
@@ -99,10 +129,11 @@ def route():
     return read(f"{GATEWAY_URL}/routes/{SERVICE}")
 
 
-def fail_over(trace, client):
-    """Follow the outage until the client is served by the backup. Return the incident."""
-    wait_until(lambda: monitored()["accepted"], "The Monitor did not report the outage.", 45)
-    incident = active_incident()
+def fail_over(trace, client, record):
+    """Follow the outage until the client is served by the backup."""
+    wait_until(lambda: record.observe() and monitored()["accepted"], "The Monitor did not report the outage.", 45)
+    incident = record.incident
+    require(active_incident() == incident, "The Monitor changed the incident.")
     trace.add("incident_accepted", **incident)
     wait_until(lambda: controlled()["status"] in ("ready", "failed"), "The Controller did not finish recovery.", 75)
     state = controlled()
@@ -122,7 +153,6 @@ def fail_over(trace, client):
     require(budget["reserved"] == INTERNET and not budget["queue"], f"Unexpected budget: {budget}")
     only_internet_moved()
     trace.add("client_on_backup", containers=containers, reserved=budget["reserved"])
-    return incident
 
 
 def fail_back(trace, client, incident):
@@ -152,7 +182,7 @@ def fail_back(trace, client, incident):
 def drill(trace, control):
     """control is a context manager that runs the Controller, Monitor and Gateway."""
     preflight()
-    incident, stopped = None, False
+    record, stopped = IncidentRecord(), False
     try:
         with Watch() as others, control:
             budget = read(f"{CONTROLLER_URL}/budget")
@@ -165,11 +195,10 @@ def drill(trace, control):
                     status, _ = request(f"{FAULT_URL}/lab/stop/{SERVICE}", method="POST", timeout=30)
                     require(status == 204, f"The fault adapter returned {status}.")
                     trace.add("primary_stopped")
-                    incident = fail_over(trace, client)
-                    fail_back(trace, client, incident)
+                    fail_over(trace, client, record)
+                    fail_back(trace, client, record.incident)
                 except BaseException:
-                    # Read the incident before the Monitor stops, because cleanup needs its ID.
-                    incident = active_incident() or incident
+                    record.observe()  # Last chance before Control stops.
                     raise
             trace.add("client", requests=client.requests, changes=client.changes)
             require(client.answers() == ["primary", "unavailable", "backup", "primary"],
@@ -180,11 +209,11 @@ def drill(trace, control):
         require(not down, f"Other services are down after the drill: {down}")
     except BaseException as exc:
         trace.add("failed", error=str(exc) or type(exc).__name__)
-        errors = cleanup_failed_drill(incident, incident is not None) if stopped else []
+        errors = cleanup(record.incident) if stopped else []
         if errors:
             trace.add("cleanup_incomplete", errors=errors)
             raise DrillError(f"{exc}; cleanup incomplete: {'; '.join(errors)}") from exc
-        trace.add("cleanup_complete", backup_release_checked=incident is not None)
+        trace.add("cleanup_complete", backup_release_checked=stopped)
         raise
     trace.add("passed")
 

@@ -29,7 +29,7 @@ The fault adapter and worker start at boot. The primaries do not, because Compos
 python -m qemu_lab.internet_auto_drill
 ```
 
-The command runs the Controller from `origin/orchestrator`, and the Monitor and Gateway from `origin/main`, on the host. Change them with `--controller-ref` and `--monitor-ref`. Ports 8000, 8001 and 8080 must be free. It stops all three programs when it ends. Their logs are in `.lab/control/`.
+The command runs the Controller from `origin/orchestrator`, and the Monitor and Gateway from `origin/main`, on the host. Change them with `--controller-ref` and `--monitor-ref`. Ports 8000, 8001 and 8080 must be free. It stops all three programs when it ends. Each run keeps its files and logs in its own folder under `.lab/control/`, which you can delete afterwards.
 
 ### What it checks
 
@@ -42,7 +42,7 @@ A test client requests `http://127.0.0.1:8080/app/internet` throughout, pausing 
 5. The same URL returns the primary. The backup container is gone and no capacity is reserved.
 6. Voice, SMS and USSD stay on their primaries, with no incident and no missed check.
 
-The client must see exactly `primary`, `unavailable`, `backup`, `primary`. If a step fails, the drill stops Control, restores the primary and releases its own backup.
+The client must see exactly `primary`, `unavailable`, `backup`, `primary`. If a step fails, the drill stops Control, restores the primary and releases its own backup. It saves the incident ID as soon as the Monitor or Controller shows it, so losing the Monitor does not prevent the release. If it never saw an ID and a backup exists, it leaves that backup alone and reports `cleanup_incomplete`.
 
 ### Results
 
@@ -55,6 +55,8 @@ Four runs on 26 December 2026 passed, with `origin/docker` at `bf1401e`, the Con
 | Missed checks on other services | 0 of 180 | 0 of 186 | 0 of 186 | 0 of 243 |
 
 The outage includes the Monitor's three misses and the Controller's 5-second batch window. In a separate run with the backup image removed, recovery failed as intended, and the drill restored the primary and left no backup container.
+
+After the cleanup and log-folder fixes, one more run passed (outage 21.0 s, return 2.2 s, 0 of 180 checks missed) while a second copy was started mid-run and refused. In another run the Monitor was killed once the backup was up. The drill failed as intended, released the backup with the saved incident ID and restored the primary.
 
 The host was Windows 10 with QEMU in software emulation, with 1024 MiB for Ramses and 2048 MiB for Backup. Expect different times on Linux with KVM, which is not tested yet.
 

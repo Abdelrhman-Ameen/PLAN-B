@@ -1,10 +1,11 @@
 """Run the Controller, Monitor and Gateway on the host from their Git tracks."""
 import io
-import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
+from pathlib import Path
 
 from qemu_lab import lab
 from qemu_lab.network_smoke import accepts
@@ -16,11 +17,13 @@ GATEWAY_URL = "http://127.0.0.1:8080"
 
 
 def export(controller_ref, monitor_ref):
-    """Copy both tracks into one folder, so they share the Controller's services.yaml."""
-    target = lab.lab_dir() / "control"
-    if target.exists():
-        shutil.rmtree(target)
-    target.mkdir(parents=True)
+    """Copy both tracks into one new folder, so they share the Controller's services.yaml.
+
+    Each run gets its own folder, so it cannot change the files or logs of another run.
+    """
+    parent = lab.lab_dir() / "control"
+    parent.mkdir(parents=True, exist_ok=True)
+    target = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%S-"), dir=parent))
     commits = {}
     for name, ref, paths in (("controller", controller_ref, ["orchestrator", "services.yaml"]),
                              ("monitor", monitor_ref, ["monitor", "gateway"])):

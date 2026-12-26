@@ -1,4 +1,5 @@
 import json
+import subprocess
 
 import pytest
 
@@ -21,6 +22,8 @@ class FakeLab:
         self.rearm_status = 200
         self.leaks_reservation = False
         self.extra_incident = None
+        self.monitor_lost_when = lambda: False
+        self.controller_lost = False
 
     def __enter__(self):
         self.running = True
@@ -35,6 +38,8 @@ class FakeLab:
         port, _, path = url.split("//")[1].partition(":")[2].partition("/")
         action, _, service = path.partition("/")
         if port in ("8000", "8001", "8080") and not self.running:
+            return None, None
+        if port == "8001" and self.monitor_lost_when() or port == "8000" and self.controller_lost:
             return None, None
         if path == "lab/stop/internet":
             self.primaries.discard("internet")
@@ -69,6 +74,8 @@ class FakeLab:
             return 200, {"status": "ready" if self.recovers else "failed", "incident_id": self.incident,
                          "backup_url": f"http://127.0.0.1:{BACKUP['internet']}", "error": "worker failed"}
         if action == "release":
+            if self.backup and body["incident_id"] != self.backup:
+                return 409, None
             self.releases.append((body["incident_id"], self.running))
             self.backup = None
             return 204, None
@@ -135,6 +142,48 @@ def test_failed_return_restores_the_lab(fake, tmp_path):
     assert_restored(fake)
 
 
+def test_losing_the_monitor_after_the_backup_starts_still_releases_it(fake, tmp_path):
+    fake.monitor_lost_when = lambda: fake.backup is not None
+    events = run(fake, tmp_path, "8001/services/voice")
+    assert "controller_result" in events and events[-1] == "cleanup_complete"
+    assert_restored(fake)
+
+
+def test_backup_with_an_unknown_incident_is_reported_and_kept(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(internet_drill.time, "sleep", lambda seconds: None)
+    request = fake.request
+
+    def stop_then_lose_control(url, *args, **kwargs):
+        reply = request(url, *args, **kwargs)
+        if url.endswith("/lab/stop/internet"):
+            fake.backup, fake.controller_lost, fake.monitor_lost_when = ID, True, lambda: True
+        return reply
+
+    for module in (drill, internet_drill):
+        monkeypatch.setattr(module, "request", stop_then_lose_control)
+    monkeypatch.setattr(drill, "monitored", lambda *_: drill.require(False, "Monitor lost"))
+    monkeypatch.setattr(drill, "wait_until", lambda check, message, timeout: drill.require(check(), message))
+    events = run(fake, tmp_path, "cleanup incomplete: the incident ID is unknown; .*409")
+    assert events[-1] == "cleanup_incomplete" and fake.backup == ID and fake.releases == []
+    assert fake.primaries == set(PRIMARY)
+
+
+def test_unknown_incident_without_a_backup_is_a_complete_cleanup(fake, tmp_path, monkeypatch):
+    fake.controller_lost, fake.monitor_lost_when = False, lambda: fake.incident is not None
+    monkeypatch.setattr(drill.IncidentRecord, "observe", lambda self: None)
+    monkeypatch.setattr(drill, "wait_until", lambda check, message, timeout: drill.require(check(), message))
+    assert run(fake, tmp_path, "did not report the outage")[-1] == "cleanup_complete"
+    assert fake.primaries == set(PRIMARY) and len(fake.releases) == 1 and fake.releases[0][0] != ID
+
+
+def test_first_incident_is_kept(monkeypatch):
+    answers = iter(["first", "second"])
+    monkeypatch.setattr(drill, "request", lambda url, timeout: (200, {"incident_id": next(answers)}))
+    record = drill.IncidentRecord()
+    record.observe()
+    assert record.observe()["incident_id"] == "first"
+
+
 def test_leftover_reservation_fails_the_drill(fake, tmp_path):
     fake.leaks_reservation = True
     assert "passed" not in run(fake, tmp_path, "still reserved")
@@ -144,6 +193,25 @@ def test_existing_backup_blocks_the_drill(fake, tmp_path):
     fake.backup = "another incident"
     assert run(fake, tmp_path, "already exists") == []
     assert fake.releases == [] and fake.primaries == set(PRIMARY)
+
+
+def test_each_run_gets_its_own_control_folder(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    for name in ("orchestrator", "monitor", "gateway"):
+        (repo / name).mkdir(parents=True)
+        (repo / name / "api.py").write_text("")
+    (repo / "services.yaml").write_text("")
+    for command in (["init", "-q"], ["add", "."],
+                    ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"]):
+        subprocess.run(["git", *command], cwd=repo, check=True)
+    monkeypatch.setattr(lab, "ROOT", repo)
+    monkeypatch.setattr(lab, "lab_dir", lambda: tmp_path / "lab")
+    first, _ = control.export("HEAD", "HEAD")
+    log = first / "monitor.api.log"
+    log.write_text("first run")
+    second, _ = control.export("HEAD", "HEAD")
+    assert second != first and (second / "services.yaml").exists()
+    assert log.read_text() == "first run" and (first / "services.yaml").exists()
 
 
 def test_control_refuses_busy_ports(tmp_path, monkeypatch):

@@ -60,9 +60,9 @@ After the cleanup and log-folder fixes, one more run passed (outage 21.0 s, retu
 
 The host was Windows 10 with QEMU in software emulation, with 1024 MiB for Ramses and 2048 MiB for Backup. Expect different times on Linux with KVM, which is not tested yet.
 
-**A return can be refused once:** in one of seven runs the Gateway answered the approval with 409. Its background sync can overwrite a route that was approved while the sync was running, so the Controller refuses the reset. This was reproduced against the unchanged Gateway code. The drill now approves again, up to three times, and records each refusal in the trace.
+**Gateway fixes since these runs:** in one of the first seven runs, the Gateway's background sync undid a return that had just been approved, and the Controller refused it with 409. The Gateway also waited only 2 seconds for the Controller's reset. [PLAN-B#44](https://github.com/Abdelrhman-Ameen/PLAN-B/pull/44) fixed both: an approved route is no longer overwritten, and the wait is now 65 seconds. One full drill with that version (`51e439d`) passed on the first approval, with a 21.8 s outage, a 2.3 s return and 0 of 186 checks missed.
 
-**Small margin on the return:** the Gateway waits 2 seconds for the Controller's reset, which includes removing the container. It never timed out in these runs, but whole return requests took 2.0 to 2.8 s, so a slower guest could exceed it.
+The drill still approves again after a 409, up to three times, and records each refusal in the trace.
 
 ## Worker drill
 

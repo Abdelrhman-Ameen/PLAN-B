@@ -1,4 +1,5 @@
-"""Run the Controller, Monitor and Gateway on the host from their Git tracks."""
+"""Run the Controller, Gateway and Monitor on the host from their Git tracks until Ctrl+C."""
+import argparse
 import io
 import subprocess
 import sys
@@ -84,3 +85,34 @@ class Control:
 
     def __exit__(self, *_):
         self.stop()
+
+
+def add_refs(parser):
+    parser.add_argument("--controller-ref", default="origin/orchestrator", help="default: %(default)s")
+    parser.add_argument("--monitor-ref", default="origin/main", help="Monitor and Gateway; default: %(default)s")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="python -m qemu_lab.control", description=__doc__)
+    add_refs(parser)
+    args = parser.parse_args()
+    try:
+        with lab.exclusive():
+            folder, commits = export(args.controller_ref, args.monitor_ref)
+            with Control(folder) as control:
+                print(f"Control is ready (controller {commits['controller']}, monitor {commits['monitor']}). "
+                      f"Logs: {folder}. Press Ctrl+C to stop.", flush=True)
+                while True:
+                    time.sleep(0.5)
+                    if any(process.poll() is not None for process in control.processes):
+                        raise lab.LabError(f"A Control program stopped. See the logs in {folder}")
+    except KeyboardInterrupt:
+        print("Control stopped.")
+    except lab.LabError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

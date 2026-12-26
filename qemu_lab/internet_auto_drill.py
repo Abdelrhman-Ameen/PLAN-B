@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 from qemu_lab import deploy, lab
-from qemu_lab.control import CONTROLLER_URL, GATEWAY_URL, MONITOR_URL, Control, export
+from qemu_lab.control import CONTROLLER_URL, GATEWAY_URL, MONITOR_URL, Control, add_refs, export
 from qemu_lab.internet_drill import (
     FAULT_URL, OTHERS, SERVICE, DrillError, Trace, Watch,
     backup_containers, cleanup_failed_drill, default_trace, require, wait_until,
@@ -165,7 +165,7 @@ def fail_back(trace, client, incident):
 
     for attempt in range(1, 4):
         started = time.monotonic()
-        status, body = request(f"{GATEWAY_URL}/rearm/{SERVICE}", method="POST", timeout=60)
+        status, body = request(f"{GATEWAY_URL}/rearm/{SERVICE}", method="POST", timeout=75)
         trace.add("return_approved" if status == 200 else "return_refused", attempt=attempt, http=status,
                   seconds=round(time.monotonic() - started, 3), result=body)
         if status != 409:
@@ -227,8 +227,7 @@ def drill(trace, control):
 def main():
     parser = argparse.ArgumentParser(prog="python -m qemu_lab.internet_auto_drill", description=__doc__)
     parser.add_argument("--trace", type=Path, default=default_trace("internet-auto"))
-    parser.add_argument("--controller-ref", default="origin/orchestrator", help="default: %(default)s")
-    parser.add_argument("--monitor-ref", default="origin/main", help="Monitor and Gateway; default: %(default)s")
+    add_refs(parser)
     args = parser.parse_args()
     try:
         # Hold the lock until cleanup has finished, not only while Control runs.

@@ -70,7 +70,7 @@ python -m qemu_lab.lab status ramses
 python -m qemu_lab.lab ssh ramses sudo systemctl start docker.service
 ```
 
-To deploy the containers and worker and run the Internet drill, see [Internet recovery](../docs/internet-recovery.md).
+To deploy the containers and worker and run the Internet drill, see [Internet recovery](../docs/internet-recovery.md). For the full outage drill, follow the [operator runbook](../docs/runbook.md).
 
 ## Networking
 

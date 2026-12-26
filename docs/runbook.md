@@ -198,8 +198,8 @@ python -m qemu_lab.lab destroy ramses backup --yes
 | A connection opens, then closes with no reply | The guest is up but that service is not running. Run `deploy` again for that guest. |
 | `heartbeat no answer` on a running guest | It may still be booting. Otherwise read `python -m qemu_lab.lab ssh backup sudo journalctl -u planb-heartbeat`. |
 | A service is `failed` | Read the worker's log: `python -m qemu_lab.lab ssh backup sudo journalctl -u planb-worker -n 50`. |
-| A return gives 409 | That service is not eligible yet. Wait for `"return_eligible":true` and approve it again. |
-| A return gives 503 | Check `http://127.0.0.1:8000/services/<service>`. If it shows `primary` with no incident, the return finished and only the reply was late, so continue. Otherwise approve it again. |
+| A return gives 503 | The Controller may still be finishing. Wait a few seconds, then check `http://127.0.0.1:8000/services/<service>`. If it shows `primary` with no incident, the return is done, so continue. Otherwise approve it again. |
+| A return gives 409 | Make the same check first, because a finished return also gives 409 if you repeat it. If the return is not done, wait for `"return_eligible":true` and approve it again. |
 | Control stopped during the drill | Its state is only in memory. Follow [Recover from a lost Control](#recover-from-a-lost-control). |
 | `wait` times out | Read `.lab/<guest>/serial.log`. Without KVM, the first boot is much slower. |
 
